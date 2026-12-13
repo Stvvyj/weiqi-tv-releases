@@ -13,6 +13,22 @@
     return ctx;
   }
 
+  /*
+   * Everything goes through a limiter so effects and music can be loud on a TV
+   * without clipping. Effects get a 2x boost into it.
+   */
+  var master = null;
+  function out(c) {
+    if (master && master.ctx === c) return master;
+    var lim = c.createDynamicsCompressor();
+    lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.15;
+    var gain = c.createGain(); gain.gain.value = 1.15;
+    lim.connect(gain); gain.connect(c.destination);
+    var sfx = c.createGain(); sfx.gain.value = 2.0; sfx.connect(lim);
+    master = { ctx: c, input: lim, sfx: sfx };
+    return master;
+  }
+
   function noiseBuffer(c, dur) {
     var len = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
@@ -24,7 +40,7 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    node.connect(g); g.connect(c.destination);
+    node.connect(g); g.connect(out(c).sfx);
     return g;
   }
 
@@ -83,21 +99,21 @@
   var SECTION_A = ['C', 'Am', 'F', 'G'], SECTION_B = ['F', 'G', 'Em', 'Am'], SECTION_C = ['Dm', 'G', 'C', 'C'];
   var FORM = [SECTION_A, SECTION_A, SECTION_B, SECTION_C];
   var PENTA = [72, 74, 76, 79, 81, 84, 86, 88];
-  var M = { on: true, bus: null, timer: null, nextBar: 0, bar: 0, phrase: null, level: 0.7, ducked: false };
+  var M = { on: true, bus: null, timer: null, nextBar: 0, bar: 0, phrase: null, level: 1.3, ducked: false };
 
   function midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
 
   function musicBus(c) {
     if (M.bus) return M.bus;
-    var out = c.createGain(); out.gain.value = 0.0001;
+    var mout = c.createGain(); mout.gain.value = 0.0001;
     var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
     var dry = c.createGain(); dry.gain.value = 1;
     var delay = c.createDelay(1); delay.delayTime.value = BEAT * 0.75;
     var fb = c.createGain(); fb.gain.value = 0.28;
     var wet = c.createGain(); wet.gain.value = 0.22;
     dry.connect(lp); dry.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(lp);
-    lp.connect(out); out.connect(c.destination);
-    M.bus = { input: dry, out: out };
+    lp.connect(mout); mout.connect(out(c).input);
+    M.bus = { input: dry, out: mout };
     return M.bus;
   }
 

@@ -35,6 +35,7 @@
           resolve(msgs.map(function (m) {
             var b = Go.Board.fromJSON(m.board);
             if (m.cmd === 'search') return new Go.Mcts(m.komi, m.seed, m.allowPass).search(b, m.playouts, m.millis);
+            if (m.cmd === 'tsumego') return m.op === 'hint' ? { move: Tsumego.hint(m.spec, b) } : Tsumego.turn(m.spec, b);
             return Go.estimateScore(b, m.komi, m.playouts, m.seed);
           }));
         }, 30);
@@ -93,6 +94,12 @@
     var ws = this.workers.length ? [this.workers[0]] : [];
     var msg = { cmd: 'score', board: board.toJSON(), komi: this.komi, playouts: playouts || 400, seed: (Math.random() * 1e9) >>> 0 };
     return this._run(ws, [msg]).then(function (r) { return r[0]; });
+  };
+
+  /** Life-and-death solver on one worker. op: 'turn' (after black's move) or 'hint'. */
+  AiPool.prototype.tsumego = function (op, spec, board) {
+    var ws = this.workers.length ? [this.workers[0]] : [];
+    return this._run(ws, [{ cmd: 'tsumego', op: op, spec: spec, board: board.toJSON() }]).then(function (r) { return r[0]; });
   };
 
   root.AiPool = AiPool;

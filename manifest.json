@@ -1,18 +1,18 @@
 {
  "bundle": {
-  "version": 2026121306,
+  "version": 2026121307,
   "minShell": 2,
-  "path": "bundles/2026121306/",
+  "path": "bundles/2026121307/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "8ac8714d8fb3108398346c0d7060ce1eea5344f1babc380ab40ca735dce7cf59",
+    "sha256": "0c50033a9ced0621a01200940a635729e7f5bc615a10aeabb065a971097a7805",
     "size": 24
    },
    {
     "path": "index.html",
-    "sha256": "4243ae0e01b95cc3ae7c788fc77fac0052258fbe08f31c1f86e4aa1288ba1225",
-    "size": 809
+    "sha256": "447152060b0a6d8524ebf45f6638eb5d28039290af2198504ac2c895ac676f0c",
+    "size": 852
    },
    {
     "path": "js/ai-worker.js",
@@ -26,8 +26,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "b71db8a900c5d7d24450834ea39f85688a8d22282261b920a42e96316e2379e5",
-    "size": 79905
+    "sha256": "e2ea715350314d1f7042d6d99f7425ebe9477a304b81ef4186c62fa225d6a4d3",
+    "size": 104034
    },
    {
     "path": "js/audio.js",
@@ -40,24 +40,29 @@
     "size": 31772
    },
    {
+    "path": "js/lessons-data.js",
+    "sha256": "3f54d2d1877913de790e9cfb8b990b4667d50120917553d969de993486b36cc2",
+    "size": 15653
+   },
+   {
     "path": "js/themes.js",
     "sha256": "c0db6ad0bb37d5abc87afd79c95cf8cb8944c2fec769b7107092f3ac2386aca4",
     "size": 3561
    },
    {
     "path": "js/tsumego-data.js",
-    "sha256": "1dc4d9c36c9a3c2ac8dd56bfb393a00ec45e36ea3fcca917529eefc035e8ac06",
-    "size": 27243
+    "sha256": "f0bff489e0fce8b40a4feb20912f32ec2a36e053e1bc2b57161c4f85cc297710",
+    "size": 31435
    },
    {
     "path": "js/tsumego.js",
-    "sha256": "c6767d1a85ab5e71aaec3f25ea569ac15d1104be83b7304d3099f4ac07df53f7",
-    "size": 12722
+    "sha256": "db8606404ba8829da1fd27b4b31257edef4b7e4853ce5fe15a370330ca8b78aa",
+    "size": 18037
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "fe8734ff7111d52ab03d00c1bb6c95ba651d6e3dc6a62f3df17dda47bdd14100",
-    "size": 4792
+    "sha256": "d789352a7d95f43499dbf5a9c008b75d21ea7085dcd1bc1ca1dc41a4fc2f553d",
+    "size": 6084
    },
    {
     "path": "js/zhuyin.js",
@@ -66,7 +71,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "7af1ce01baa9a13be194c843ed0a79bff35ff138b674d85832f5b6d409ca687d",
+    "sha256": "4da588c4021ee47e770951c38b6a079beb5cdb2e37ae59aae1d60081925adb52",
     "size": 38
    }
   ]
