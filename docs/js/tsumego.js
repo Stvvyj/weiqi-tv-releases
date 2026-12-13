@@ -230,6 +230,33 @@
   };
 
   /**
+   * 雙活 (seki) for the live goal, board with white to move: white cannot
+   * capture black, and neither side can play inside without putting its own
+   * stones in atari. Black's group lives without two eyes.
+   */
+  Solver.prototype.seki = function (b) {
+    var pr = this.pr, i, c;
+    if (pr.goal !== 'live' || b.cells[pr.target] !== pr.defender) return false;
+    var wm = this.moves(b);
+    for (i = 0; i < wm.length; i++) {
+      c = b.copy();
+      if (!c.play(wm[i])) continue;
+      if (c.cells[pr.target] !== pr.defender) return false;
+      if (c.liberties(wm[i], 2) >= 2) return false;
+    }
+    var bb = b.copy();
+    bb.setToMove(BLACK);
+    var bm = this.moves(bb);
+    for (i = 0; i < bm.length; i++) {
+      c = bb.copy();
+      if (!c.play(bm[i])) continue;
+      if (c.lastCaptured && c.lastCaptured.length) return false;
+      if (c.liberties(bm[i], 2) >= 2) return false;
+    }
+    return !this.attackerWins(b, 1, {});
+  };
+
+  /**
    * After black's move (board: white to move). Returns
    *   {result: 'solved'}                       goal reached for good
    *   {result: 'wrong', reply}                 white refutes (reply = point or PASS)
@@ -246,9 +273,12 @@
   // a search runs out, black gets the benefit of the doubt.
   var BUDGET = 25000;
   function turn(spec, board) {
+    if (spec.goal === 'connect' || spec.goal === 'cut') return connTurn(spec, board);
     var pr = new Problem(withLeft(spec, true)), s = new Solver(pr);
     s.maxNodes = BUDGET;
     if (s.settled(board) && !s.limitHit) return { result: 'solved' };
+    s.nodes = 0; s.limitHit = false;
+    if (pr.goal === 'live' && s.seki(board) && !s.limitHit) return { result: 'solved', seki: true };
     s.nodes = 0; s.limitHit = false;
     if (spec.left === 0) return { result: 'wrong', reply: s.reply(board).move };
     var aw = s.attackerWins(board, 1, {}), unsure = s.limitHit, blackWins = (pr.attacker === BLACK ? aw : !aw) || unsure;
@@ -258,6 +288,7 @@
   }
   /** A correct move for black (board: black to move), or PASS if none is found. */
   function hint(spec, board) {
+    if (spec.goal === 'connect' || spec.goal === 'cut') return connHint(spec, board);
     var pr = new Problem(withLeft(spec, false)), s = new Solver(pr), moves = s.moves(board), maybe = PASS;
     for (var i = 0, used = 0; i < moves.length && used < 2 * BUDGET; i++) {
       used += s.nodes; s.nodes = 0; s.limitHit = false; s.maxNodes = BUDGET;
@@ -267,7 +298,123 @@
     return maybe;
   }
 
-  var api = { Problem: Problem, Solver: Solver, ESCAPE_LIBS: ESCAPE_LIBS, turn: turn, hint: hint };
+  // ------------------------------------------------------------------
+  // Connection problems (連接和切斷). spec.target and spec.target2 are two
+  // stones of the same colour.
+  //   connect: black's stones; black must join them into one group within
+  //            spec.left black moves, white trying to stop it.
+  //   cut:     white's stones; after black's move white must not be able to
+  //            join them within spec.horizon white moves.
+  // Only points near the two groups are tried, so the search stays tiny.
+  function joined(b, a, c, color) {
+    if (b.cells[a] !== color || b.cells[c] !== color) return false;
+    return b.groupOf(a).indexOf(c) >= 0;
+  }
+  function nearMoves(b, spec) {
+    var out = [], seen = {}, color = b.cells[spec.target] || Go.opponent(b.toMove);
+    var groups = [];
+    [spec.target, spec.target2].forEach(function (t) { if (b.cells[t] !== EMPTY) groups = groups.concat(b.groupOf(t)); });
+    for (var p = 0; p < b.area; p++) {
+      if (b.cells[p] !== EMPTY || seen[p]) continue;
+      var x = p % b.size, y = (p / b.size) | 0, near = false;
+      for (var i = 0; i < groups.length && !near; i++) {
+        var g = groups[i];
+        if (Math.abs((g % b.size) - x) + Math.abs(((g / b.size) | 0) - y) <= 2) near = true;
+      }
+      if (near && b.isLegal(p)) { seen[p] = 1; out.push(p); }
+    }
+    // Points touching both groups first.
+    out.sort(function (a, c) { return touch(b, c, groups) - touch(b, a, groups); });
+    return out;
+    function touch(bd, q, gs) { var n = 0; bd.nb[q].forEach(function (r) { if (gs.indexOf(r) >= 0) n++; }); return n; }
+  }
+  /** connect: can black (to move) join the targets within left moves? */
+  function canConnect(b, spec, left) {
+    if (left <= 0) return false;
+    var ms = nearMoves(b, spec);
+    for (var i = 0; i < ms.length; i++) {
+      var c = b.copy();
+      c.play(ms[i]);
+      if (joined(c, spec.target, spec.target2, BLACK)) return true;
+      if (left > 1 && !whiteStops(c, spec, left - 1)) return true;
+    }
+    return false;
+  }
+  /** connect, white to move: can white stop black (left moves) for good? */
+  function whiteStops(b, spec, left) {
+    var ms = nearMoves(b, spec).concat([PASS]);
+    for (var i = 0; i < ms.length; i++) {
+      var c = b.copy();
+      c.play(ms[i]);
+      if (c.cells[spec.target] !== BLACK || c.cells[spec.target2] !== BLACK) return true;
+      if (!canConnect(c, spec, left)) return true;
+    }
+    return false;
+  }
+  function whiteStopMove(b, spec, left) {
+    var ms = nearMoves(b, spec);
+    for (var i = 0; i < ms.length; i++) {
+      var c = b.copy();
+      c.play(ms[i]);
+      if (c.cells[spec.target] !== BLACK || c.cells[spec.target2] !== BLACK || !canConnect(c, spec, left)) return ms[i];
+    }
+    return ms.length ? ms[0] : PASS;
+  }
+  /** cut, white to move: can white join its targets within h moves? Returns the move or -2. */
+  function whiteJoins(b, spec, h) {
+    if (h <= 0) return -2;
+    var ms = nearMoves(b, spec);
+    for (var i = 0; i < ms.length; i++) {
+      var c = b.copy();
+      c.play(ms[i]);
+      if (joined(c, spec.target, spec.target2, WHITE)) return ms[i];
+      if (c.cells[spec.target] !== WHITE || c.cells[spec.target2] !== WHITE) continue;
+      if (h > 1) {
+        var bms = nearMoves(c, spec).concat([PASS]), all = true;
+        for (var j = 0; j < bms.length && all; j++) {
+          var d = c.copy();
+          d.play(bms[j]);
+          if (d.cells[spec.target] !== WHITE || d.cells[spec.target2] !== WHITE || whiteJoins(d, spec, h - 1) === -2) all = false;
+        }
+        if (all) return ms[i];
+      }
+    }
+    return -2;
+  }
+  function connTurn(spec, board) {
+    if (spec.goal === 'cut') {
+      var w = whiteJoins(board, spec, spec.horizon || 2);
+      return w === -2 ? { result: 'solved' } : { result: 'wrong', reply: w };
+    }
+    if (joined(board, spec.target, spec.target2, BLACK)) return { result: 'solved' };
+    var left = spec.left === null || spec.left === undefined ? 3 : spec.left;
+    var stop = whiteStops(board, spec, left);
+    return { result: stop ? 'wrong' : 'continue', reply: whiteStopMove(board, spec, left) };
+  }
+  function connHint(spec, board) {
+    var ms = nearMoves(board, spec);
+    for (var i = 0; i < ms.length; i++) {
+      var c = board.copy();
+      c.play(ms[i]);
+      if (spec.goal === 'cut' ? whiteJoins(c, spec, spec.horizon || 2) === -2
+        : joined(c, spec.target, spec.target2, BLACK) || (spec.left > 1 && !whiteStops(c, spec, spec.left - 1))) return ms[i];
+    }
+    return PASS;
+  }
+  /** Correct first moves of a connection problem (for the build tool). */
+  function connWins(spec, board) {
+    var ms = nearMoves(board, spec), wins = [];
+    for (var i = 0; i < ms.length; i++) {
+      var c = board.copy();
+      c.play(ms[i]);
+      var ok = spec.goal === 'cut' ? whiteJoins(c, spec, spec.horizon || 2) === -2
+        : joined(c, spec.target, spec.target2, BLACK) || (spec.left > 1 && !whiteStops(c, spec, spec.left - 1));
+      if (ok) wins.push(ms[i]);
+    }
+    return { moves: ms, wins: wins };
+  }
+
+  var api = { Problem: Problem, Solver: Solver, ESCAPE_LIBS: ESCAPE_LIBS, turn: turn, hint: hint, connWins: connWins, _conn: { whiteStops: whiteStops, whiteJoins: whiteJoins } };
   root.Tsumego = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

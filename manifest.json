@@ -1,18 +1,33 @@
 {
  "bundle": {
-  "version": 2026121309,
+  "version": 2026121310,
   "minShell": 2,
-  "path": "bundles/2026121309/",
+  "path": "bundles/2026121310/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "0bfbdb69200157866155e20398fa023b20b38812b42e0093abf6859ac5b96d4e",
+    "sha256": "9b8e780da448042111ef77db88eddaa657593a1f7ecd2ae1246171372678e98c",
     "size": 24
    },
    {
+    "path": "icons/apple-touch-icon.png",
+    "sha256": "7544d159d919b6cd036f49da8f6b49056f3647262eab1aa6aa43f73630dc8e01",
+    "size": 51541
+   },
+   {
+    "path": "icons/icon-192.png",
+    "sha256": "9fbb8196741f91de63bd5cc00f57279df9d14842bd5a9a90bafc278e96c5b62c",
+    "size": 58876
+   },
+   {
+    "path": "icons/icon-512.png",
+    "sha256": "08d1c24ff5ff2a8aff89dbf01ebf8306440231e22b21efe2e781b9daf4ae88ba",
+    "size": 319493
+   },
+   {
     "path": "index.html",
-    "sha256": "447152060b0a6d8524ebf45f6638eb5d28039290af2198504ac2c895ac676f0c",
-    "size": 852
+    "sha256": "6472736c4ae98dd82d95cff702dfbb91e42570bbf974baa3959c344f45af5ce9",
+    "size": 1599
    },
    {
     "path": "js/ai-worker.js",
@@ -26,8 +41,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "590e63e43416b1ba94901a6fff6b94ed91b6a1d2dcf028294551bb6d381f20c2",
-    "size": 145146
+    "sha256": "8ccee8e74a46409238938f0fef38c23c511ec702c1a41f6e88a9db4eaacf823a",
+    "size": 163940
    },
    {
     "path": "js/audio.js",
@@ -43,6 +58,11 @@
     "path": "js/lessons-data.js",
     "sha256": "6699c5bb103b73d27c196fdf06df8351b5defc54aca65c9805f3d262f11ce1ae",
     "size": 21816
+   },
+   {
+    "path": "js/qrcode.js",
+    "sha256": "79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c",
+    "size": 56694
    },
    {
     "path": "js/themes.js",
@@ -61,8 +81,8 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "1df2e364841bd38310fd2b0bc7003446037b62a372689ac308462a29d239b64b",
-    "size": 8300
+    "sha256": "2ebbf2eb4e3b086626fcbc20fc9ab84945bc19c9f817ea710b6ebb57e7821f15",
+    "size": 8836
    },
    {
     "path": "js/zhuyin.js",
@@ -70,8 +90,13 @@
     "size": 4981
    },
    {
+    "path": "manifest.webmanifest",
+    "sha256": "ce460b5abc19979bfd6c629b6383f0889a90858d38933ee78e3542a534298df2",
+    "size": 620
+   },
+   {
     "path": "version.js",
-    "sha256": "087df9369bdc0a18d50450b3400295be786c57fbf6205b21670b0313b0beb802",
+    "sha256": "8d61f96ba53da229d84796809dbc9f2fd4a922326f3cac5c477f28fdf8aac29c",
     "size": 38
    }
   ]
