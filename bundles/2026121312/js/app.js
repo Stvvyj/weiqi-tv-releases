@@ -40,10 +40,55 @@
 
   // ------------------------------------------------------- native bridge
   var Native = window.WeiqiNative || null;
+  var IS_WEB = !Native;
+  // Phones and tablets (the web version, or the APK installed on a phone).
+  var HAS_TOUCH = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+  var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  var WEB_URL = 'https://stvvyj.github.io/weiqi-tv-releases/';
   function nativeCall(name) {
     try { if (Native && Native[name]) return Native[name](); } catch (e) { /* ignore */ }
     return null;
   }
+  // ------------------------------------------------------------ speech
+  // The TV shell (version 1.2+) reads text aloud with Android's TextToSpeech.
+  // In a desktop browser the Web Speech API is used, for testing.
+  var Speech = {
+    available: function () {
+      if (Native && Native.ttsAvailable) { try { return !!Native.ttsAvailable(); } catch (e) { return false; } }
+      return !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    },
+    say: function (text) {
+      if (!text || settings.voice === false) return;
+      text = text.replace(/[「」『』（）()]/g, '');
+      try {
+        if (Native && Native.speak) { Native.speak(text); return; }
+        if (window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = 'zh-TW'; u.rate = 0.9;
+          var v = Speech.voice();
+          if (v) u.voice = v;
+          window.speechSynthesis.speak(u);
+        }
+      } catch (e) { /* no voice */ }
+    },
+    voice: function () {
+      var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+      return vs.filter(function (v) { return /zh[-_]TW/i.test(v.lang); })[0] || vs.filter(function (v) { return /zh/i.test(v.lang) && !/CN/i.test(v.lang); })[0] || null;
+    },
+    // iOS only lets a page speak after it has spoken once inside a tap.
+    unlock: function () {
+      if (Speech.unlocked || Native || !window.speechSynthesis) return;
+      Speech.unlocked = true;
+      try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
+    },
+    stop: function () {
+      try {
+        if (Native && Native.stopSpeaking) Native.stopSpeaking();
+        else if (window.speechSynthesis) window.speechSynthesis.cancel();
+      } catch (e) { /* ignore */ }
+    },
+  };
   var BUNDLE_VERSION = nativeCall('getBundleVersion') || window.BUNDLE_VERSION || 'dev';
   var SHELL_VERSION = nativeCall('getShellVersion') || '-';
 
@@ -314,7 +359,7 @@
   }
 
   function ensureBackground() {
-    var t = theme(), group = S.screen === 'game' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
+    var t = theme(), group = S.screen === 'game' || S.screen === 'review' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
     var size = group === 'game' ? gameGeom().n : settings.size;
     var key = group + '|' + t.id + '|' + size + '|' + cw + 'x' + ch;
     if (key === bgKey) return;
@@ -369,6 +414,7 @@
     var fs = opts.fontSize || 70;
     for (var i = 0; i < n; i++) {
       var it = this.items[i], iy = y + i * (itemH + gap), focused = i === self.index;
+      listHit(self, i, x, iy, w, itemH, gap, fs);
       var appear = ease.outCubic(prog(this.t0, 380, i * 45));
       c.save();
       c.globalAlpha *= appear;
@@ -396,11 +442,27 @@
       c.restore();
     }
   };
+  function listHit(l, i, x, y, w, h, gap, fs) {
+    var it = l.items[i], g = Math.min(gap / 2, 12);
+    hit(x - 10, y - g, w + 20, h + 2 * g, function (p) {
+      l.index = i;
+      if (it.ok) { Sound.select(); it.ok(); return; }
+      if (it.change) {
+        // A value item: the left arrow steps back, anywhere else steps forward.
+        var vw = ZH.measure(ctx, it.value ? it.value() : '', fs, { weight: 'bold' }), right = x + w - 130;
+        it.change(p.x < right - vw - 10 && p.x > right - vw - 150 ? -1 : 1);
+        Sound.tick(0, 0.08);
+      }
+    }, function () { if (l.index !== i) { l.index = i; Sound.tick(0, 0.04); } });
+  }
   function drawTriangle(c, x, y, r, dir) {
     c.beginPath();
     c.moveTo(x + dir * r, y); c.lineTo(x - dir * r * 0.7, y - r); c.lineTo(x - dir * r * 0.7, y + r);
     c.closePath(); c.fill();
   }
+
+  /** "按 OK …" becomes "點一下 …" for mouse and touch players. */
+  function okWord(text) { return S.pointer ? text.replace('按 OK', '點一下') : text; }
 
   // ------------------------------------------------------------- toast
   function toast(text) { S.toast = { text: text, t0: now() }; }
@@ -416,14 +478,14 @@
   }
   function saveGame() {
     if (!S.game || S.game.ts) return; // puzzles are not saved as a game
-    store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result });
+    store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp });
   }
   function savedGame() {
     var g = load('weiqi.game', null);
     return g && !g.finished && g.moves && g.moves.length > 0 ? g : null;
   }
   function humansTurn() {
-    return S.game && S.game.board.toMove === S.game.human && !S.result && !S.thinking && (!S.game.ts || S.game.ts.state === 'play');
+    return S.game && (S.game.pvp || S.game.board.toMove === S.game.human) && !S.result && !S.thinking && (!S.game.ts || S.game.ts.state === 'play');
   }
   function difficulty() { return Go.strength(S.game ? S.game.kyu : settings.kyu); }
 
@@ -431,7 +493,7 @@
     ai.cancel();
     var rules = g.rules || DEFAULT_RULES;
     var kyu = typeof g.kyu === 'number' ? g.kyu : OLD_DIFF_KYU[g.diff] || 25;
-    S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap) };
+    S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap), pvp: !!g.pvp };
     ai.komi = rules.komi;
     ai.allowPass = rules.allowPass;
     KOMI = rules.komi;
@@ -443,11 +505,12 @@
     S.drops = []; S.ripples = []; S.flyers = []; S.pops = {};
     S.screen = 'game';
     saveGame();
-    if (b.toMove !== S.game.human && !b.isOver()) runAi(b.lastMove === PASS && b.moveCount > 0);
+    if (!S.game.pvp && b.toMove !== S.game.human && !b.isOver()) runAi(b.lastMove === PASS && b.moveCount > 0);
   }
   function newGame() {
     var r = settings.rules;
-    enterGame({ size: settings.size, human: settings.human, kyu: settings.kyu, rules: { allowPass: r.allowPass, autoJudge: r.autoJudge, komi: r.komi, handicap: r.handicap }, moves: [] });
+    enterGame({ size: settings.size, human: settings.human, kyu: settings.kyu, rules: { allowPass: r.allowPass, autoJudge: r.autoJudge, komi: r.komi, handicap: r.handicap }, moves: [],
+      pvp: settings.opponent === 'family' });
   }
 
   function applyMove(p) {
@@ -488,7 +551,8 @@
     }
     applyMove(S.cursor);
     if (missionCheck()) return;
-    if (S.game.board.isOver()) finish(); else autoJudge(function () { runAi(false); });
+    var pvp = S.game.pvp;
+    if (S.game.board.isOver()) finish(); else autoJudge(function () { if (!pvp) runAi(false); });
   }
 
   function canPass() {
@@ -507,9 +571,9 @@
       var j = Go.judge(est, g.rules.komi, mode, snap);
       if (!j.decided) { next(); return; }
       var margin = est.winner === j.winner ? Math.abs(est.score) : Math.abs(j.expectedLead);
-      var who = j.winner === g.human ? '你' : '電腦';
+      var who = g.pvp ? (j.winner === BLACK ? '黑棋' : '白棋') : j.winner === g.human ? '你' : '電腦';
       endWith(j.winner === g.human, (j.winner === BLACK ? '黑棋' : '白棋') + '贏 ' + margin + ' 目', est,
-        mode === 'end' ? '下完了，系統自動算輸贏' : who + '領先很多，系統判斷結束');
+        mode === 'end' ? '下完了，系統自動算輸贏' : who + '領先很多，系統判斷結束', j.winner);
     }).catch(function () { /* cancelled */ });
   }
 
@@ -517,7 +581,13 @@
     if (!humansTurn()) return;
     if (!canPass()) { S.overlay = null; toast('這個規則不能跳過喔'); return; }
     S.overlay = null;
+    var who = S.game.board.toMove;
     applyMove(PASS);
+    if (S.game.pvp) {
+      toast((who === BLACK ? '黑棋' : '白棋') + '跳過了' + (S.game.rules.allowPass ? '，兩邊都跳過就結束' : ''));
+      if (S.game.board.isOver()) finish();
+      return;
+    }
     toast('你跳過了一手');
     if (S.game.board.isOver()) finish(); else runAi(true);
   }
@@ -552,13 +622,16 @@
       if (S.game !== game) return;
       S.thinking = false;
       var margin = Math.abs(est.score), win = est.winner === S.game.human;
-      endWith(win, (est.winner === BLACK ? '黑棋' : '白棋') + '贏 ' + margin + ' 目', est, '雙方都跳過，開始算輸贏');
+      endWith(win, (est.winner === BLACK ? '黑棋' : '白棋') + '贏 ' + margin + ' 目', est, '雙方都跳過，開始算輸贏', est.winner);
     }).catch(function () { /* cancelled */ });
   }
 
-  function endWith(humanWon, detail, est, reason) {
+  function endWith(humanWon, detail, est, reason, winner) {
     if (S.game && S.game.ts) { missionEnd(humanWon, detail, est); return; }
-    S.result = { title: humanWon ? '你贏了！' : '電腦贏了', detail: detail, est: est, won: humanWon, reason: reason || '' };
+    var title = humanWon ? '你贏了！' : '電腦贏了';
+    if (S.game.pvp) { title = winner === WHITE ? '白棋贏了！' : '黑棋贏了！'; humanWon = true; }
+    S.result = { title: title, detail: detail, est: est, won: humanWon, reason: reason || '' };
+    recordGame(winner);
     S.resultT0 = now();
     S.overlay = resultList();
     saveGame();
@@ -568,7 +641,12 @@
   function resign() {
     if (S.result) return;
     ai.cancel(); S.thinking = false;
-    endWith(false, '你認輸了', null);
+    if (S.game.pvp) {
+      var loser = S.game.board.toMove;
+      endWith(false, (loser === BLACK ? '黑棋' : '白棋') + '認輸了', null, '', Go.opponent(loser));
+      return;
+    }
+    endWith(false, '你認輸了', null, '', Go.opponent(S.game.human));
   }
 
   function undo() {
@@ -576,12 +654,13 @@
     S.thinking = false; S.result = null; S.hint = null; S.overlay = null;
     var g = S.game, moves = g.moves;
     if (!moves.length) return;
-    do { moves.pop(); } while (moves.length && replay(g.size, moves, g.rules.handicap).toMove !== g.human);
+    if (g.pvp) moves.pop();
+    else do { moves.pop(); } while (moves.length && replay(g.size, moves, g.rules.handicap).toMove !== g.human);
     g.board = replay(g.size, moves, g.rules.handicap);
     S.drops = []; S.ripples = []; S.flyers = [];
     saveGame();
     toast('退回一步了');
-    if (g.board.toMove !== g.human) runAi(false);
+    if (!g.pvp && g.board.toMove !== g.human) runAi(false);
   }
 
   function requestHint() {
@@ -611,9 +690,13 @@
     if (page && page !== menuPage) { menuPage = page; mainMenu = null; menuT0 = now(); }
     var items = [], saved = savedGame();
     if (menuPage === 'main') {
-      items.push({ label: '開始下棋', primary: true, sub: '跟電腦下一盤圍棋', ok: function () { Sound.select(); buildMainMenu('play'); } });
+      items.push({ label: '開始下棋', primary: true, sub: '跟電腦或家人下一盤圍棋', ok: function () { Sound.select(); buildMainMenu('play'); } });
       items.push({ label: '教學關卡', primary: true, sub: '從認識圍棋開始，一關一關學', ok: openCats });
-      items.push({ label: '畫面和聲音', ok: function () { S.overlay = avList(); } });
+      var ds = dailyStreak();
+      items.push({ label: '每日一題', primary: true, sub: dailyDone() ? '今天做完了！連續 ' + ds + ' 天' : ds ? '已經連續 ' + ds + ' 天，今天也來一題' : '每天一題，天天進步', ok: openDaily });
+      items.push({ label: '我的貼紙', primary: true, sub: '收集了 ' + stickerCount() + ' / ' + STICKERS.length + ' 張', ok: openStickers });
+      items.push({ label: '我的成績', primary: true, sub: '下棋紀錄和學習報告', ok: openRecords });
+      items.push({ label: '設定', primary: true, sub: '畫面、聲音、每天遊戲時間', ok: function () { S.overlay = avList(); } });
       mainMenu = new List(items, mainMenu ? Math.min(mainMenu.index, items.length - 1) : 0);
       mainMenu.big = true;
       return;
@@ -625,14 +708,20 @@
       change: function (d) { settings.size = SIZES[(SIZES.indexOf(settings.size) + d + SIZES.length) % SIZES.length]; saveSettings(); restartDemo(); },
     });
     items.push({
-      label: '我的棋子', value: function () { return settings.human === BLACK ? '黑棋・先下' : '白棋・後下'; },
-      change: function () { settings.human = Go.opponent(settings.human); saveSettings(); },
+      label: '對手', value: function () { return settings.opponent === 'family' ? '家人・輪流下' : '電腦'; },
+      change: function () { settings.opponent = settings.opponent === 'family' ? 'ai' : 'family'; saveSettings(); buildMainMenu(); },
     });
-    items.push({
-      // Right = stronger (fewer kyu). International kyu ranks, 30 = beginner.
-      label: '電腦棋力', value: function () { return Go.strength(settings.kyu).label; },
-      change: function (d) { settings.kyu = Math.max(Go.MIN_KYU, Math.min(Go.MAX_KYU, settings.kyu - d)); saveSettings(); },
-    });
+    if (settings.opponent !== 'family') {
+      items.push({
+        label: '我的棋子', value: function () { return settings.human === BLACK ? '黑棋・先下' : '白棋・後下'; },
+        change: function () { settings.human = Go.opponent(settings.human); saveSettings(); },
+      });
+      items.push({
+        // Right = stronger (fewer kyu). International kyu ranks, 30 = beginner.
+        label: '電腦棋力', value: function () { return Go.strength(settings.kyu).label; },
+        change: function (d) { settings.kyu = Math.max(Go.MIN_KYU, Math.min(Go.MAX_KYU, settings.kyu - d)); saveSettings(); },
+      });
+    }
     items.push({ label: '規則設定', ok: function () { S.overlay = rulesList(); } });
     mainMenu = new List(items, mainMenu ? Math.min(mainMenu.index, items.length - 1) : 0);
   }
@@ -654,8 +743,14 @@
       change: function () { settings.sound = settings.sound === false; Sound.setEnabled(settings.sound); saveSettings(); },
     };
   }
+  function voiceItem() {
+    return {
+      label: '唸題目', value: function () { return settings.voice !== false ? '開' : '關'; },
+      change: function () { settings.voice = settings.voice === false; saveSettings(); if (settings.voice) Speech.say('我會把題目唸給你聽'); else Speech.stop(); },
+    };
+  }
   function avList() {
-    var l = new List([themeItem(), musicItem(), soundItem(), { label: '完成', primary: true, ok: function () { S.overlay = null; } }]);
+    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB || HAS_TOUCH ? [tapItem()] : []).concat([limitItem(), { label: '進度備份碼', ok: openBackup }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
     l.kind = 'av';
     return l;
   }
@@ -712,6 +807,7 @@
   function resultList() {
     var l = new List([
       { label: '再下一盤', primary: true, ok: function () { transition(newGame); } },
+      { label: '看覆盤', ok: openReview },
       { label: '退回一步', ok: undo },
       { label: '回到主畫面', ok: toMenu },
     ]);
@@ -735,6 +831,7 @@
   var TS = window.TSUMEGO || { chapters: [], problems: [] };
   var LS = window.LESSONS || { chapters: [] };
   var tsProgress = load('weiqi.tsumego', null) || { solved: {} };
+  tsProgress.fail = tsProgress.fail || {};
   var TS_UNLOCK_RATE = 0.7;
   var GOALS = {
     capture: { text: '吃掉白棋！', color: WHITE, tip: '把有記號的白棋吃掉。', fail: '白棋跑掉了' },
@@ -748,29 +845,37 @@
     { title: '入門', sub: '認識棋盤和氣，還有哪裡不能下', stones: '00000' + '02000' + '00100' + '00010' + '00000',
       chapters: ['@intro', '@count', '@forbid'] },
     { title: '吃子', sub: '吃子和逃跑，還有對殺打劫', stones: '00000' + '00100' + '01210' + '00000' + '00000',
-      chapters: ['吃掉白棋', '逃跑、長氣', '征子和門吃', '連接和切斷', '對殺', '撲和倒撲', '打劫'] },
+      chapters: ['吃掉白棋', '逃跑、長氣', '征子和門吃', '連接和切斷', '對殺', '撲和倒撲', '~接不歸', '打劫'] },
     { title: '死活', sub: '做出兩個眼，或破掉白棋的眼', stones: '00000' + '00000' + '22222' + '11111' + '10101',
-      chapters: ['做兩個眼', '破眼殺棋', '真眼假眼', '四格的眼', '五格的眼', '眼裡有子', '雙活', '挑戰題'] },
+      chapters: ['做兩個眼', '破眼殺棋', '真眼假眼', '~假眼殺棋', '四格的眼', '五格的眼', '眼裡有子', '雙活', '挑戰題'] },
     { title: '數地和下棋', sub: '學會數地，再跟電腦下棋', stones: '01200' + '01200' + '01120' + '00120' + '00120',
-      chapters: ['@territory', '@mission'] },
+      chapters: ['@territory', '@mission', '@dir'] },
   ];
   var CATS = COURSE_DEF.map(function (d) {
     var chs = [];
     d.chapters.forEach(function (name) {
-      var chap = null;
+      // "~": a chapter added later. It does not lock the chapters after it,
+      // so children who already opened those keep them.
+      var side = name.charAt(0) === '~', chap = null;
+      if (side) name = name.slice(1);
       if (name.charAt(0) === '@') {
-        LS.chapters.forEach(function (c) { if (c.key === name.slice(1)) chap = { title: c.title, intro: c.intro, kyu: c.kyu, levels: c.levels }; });
+        LS.chapters.forEach(function (c) { if (c.key === name.slice(1)) chap = { key: c.key, title: c.title, intro: c.intro, kyu: c.kyu, levels: c.levels }; });
       } else {
         TS.chapters.forEach(function (c, i) {
           if (c.title === name) chap = { title: c.title, intro: c.intro, kyu: c.kyu, levels: TS.problems.filter(function (p) { return p.ch === i + 1; }) };
         });
       }
       if (!chap || !chap.levels.length) return;
+      chap.side = side;
       chap.levels.forEach(function (l) { if (!l.kind) l.kind = 'puzzle'; });
       chs.push(chap);
     });
     return { title: d.title, sub: d.sub, stones: d.stones, chapters: chs };
   }).filter(function (c) { return c.chapters.length; });
+  function chapterByKey(key) {
+    for (var i = 0; i < CATS.length; i++) for (var j = 0; j < CATS[i].chapters.length; j++) if (CATS[i].chapters[j].key === key) return CATS[i].chapters[j];
+    return null;
+  }
   var ALL_LEVELS = [];
   CATS.forEach(function (cat) { cat.chapters.forEach(function (ch) { ALL_LEVELS = ALL_LEVELS.concat(ch.levels); }); });
 
@@ -778,7 +883,9 @@
   function chapNeed(chap) { return Math.ceil(chap.levels.length * TS_UNLOCK_RATE); }
   function chapUnlocked(cat, i) {
     if (i <= 0) return true;
-    var prev = CATS[cat].chapters[i - 1];
+    var chs = CATS[cat].chapters, j = i - 1;
+    while (j > 0 && chs[j].side) j--;
+    var prev = chs[j];
     return !!prev && solvedIn(prev.levels) >= chapNeed(prev);
   }
   function catLevels(cat) { var a = []; CATS[cat].chapters.forEach(function (ch) { a = a.concat(ch.levels); }); return a; }
@@ -860,8 +967,23 @@
     S.thinking = false; S.hint = null; S.blackProb = null; S.result = null; S.overlay = null; S.toast = null;
     S.drops = []; S.ripples = []; S.flyers = []; S.pops = {}; S.burst = null;
     S.screen = 'game';
+    speakLevel(700);
   }
-  function tsRetry() { var ts = S.game.ts; startLevel(ts.cat, ts.ch, ts.lv); }
+  /** The instruction of the current level or lesson page, for reading aloud. */
+  function levelSpeech() {
+    var ts = S.game && S.game.ts;
+    if (!ts) return '';
+    var it = ts.prob;
+    if (ts.kind === 'lesson') return lessonPage().text;
+    if (ts.kind === 'puzzle') return GOALS[it.goal].tip;
+    if (ts.kind === 'mission') return it.type === 'win' ? '在九路棋盤跟電腦下一盤，贏了就過關！' : '吃掉 ' + it.n + ' 顆白棋，就過關！';
+    return it.ask || '';
+  }
+  function speakLevel(delay) {
+    var g = S.game;
+    setTimeout(function () { if (S.game === g) Speech.say(levelSpeech()); }, delay || 0);
+  }
+  function tsRetry() { var ts = S.game.ts, d = ts.daily; startLevel(ts.cat, ts.ch, ts.lv); if (d) S.game.ts.daily = true; }
 
   // ------------------------------------------------------ puzzles
   function tsPlace() {
@@ -916,9 +1038,10 @@
       if (pg.ask.indexOf(S.cursor) >= 0) {
         ts.done = true; S.hint = null; ts.doneT0 = now();
         if (pg.play && g.board.isLegal(S.cursor)) applyMove(S.cursor); else Sound.select();
-        toast(PRAISE[ts.page % PRAISE.length] + '按 OK 繼續');
+        toast(PRAISE[ts.page % PRAISE.length] + okWord('按 OK 繼續'));
         return;
       }
+      if (pg.pick && pg.mark.indexOf(S.cursor) < 0) { Sound.tick(); toast('從亮亮的點裡面選一個'); return; }
       ts.wrong++;
       S.shake = now(); Sound.illegal();
       if (ts.wrong >= 2) { S.hint = { p: pg.ask[0], t0: now() }; toast('看看轉圈圈的地方'); } else toast('再找找看');
@@ -929,6 +1052,7 @@
       ts.page++; ts.done = false; ts.wrong = 0; ts.pageT0 = now();
       g.board = boardFrom(ts.prob.size, lessonPage().stones);
       S.hint = null; S.drops = []; S.toast = null;
+      speakLevel(150);
     } else {
       tsEnd(true);
     }
@@ -998,6 +1122,7 @@
     if (won) {
       tsProgress.solved[ts.prob.id] = 1;
       store('weiqi.tsumego', tsProgress);
+      if (ts.daily && dailySolved()) toast('每日一題完成！連續 ' + daily.streak + ' 天');
       ts.newChapter = !wasUnlocked && ts.ch + 1 < chs.length && chapUnlocked(ts.cat, ts.ch + 1);
       var pieces = [];
       for (var i = 0; i < 70; i++) {
@@ -1008,7 +1133,10 @@
       S.burst = { t0: now(), pieces: pieces };
       Sound.win();
       S.overlay = tsWinList();
+      checkStickers();
     } else {
+      tsProgress.fail[ts.prob.id] = (tsProgress.fail[ts.prob.id] || 0) + 1;
+      store('weiqi.tsumego', tsProgress);
       Sound.lose();
       S.overlay = tsFailList();
     }
@@ -1020,10 +1148,16 @@
     else openLevels(ts.cat, ts.ch, ts.lv);
   }
   function tsWinList() {
-    var ts = S.game.ts, last = ts.lv + 1 >= ts.chap.levels.length, chs = CATS[ts.cat].chapters;
+    var ts = S.game.ts;
+    if (ts.daily) {
+      var dl = new List([{ label: '回到主畫面', primary: true, ok: toMenu }, { label: '再玩一次', ok: function () { transition(tsRetry); } }]);
+      dl.kind = 'tsWin'; dl.side = true;
+      return dl;
+    }
+    var last = ts.lv + 1 >= ts.chap.levels.length, chs = CATS[ts.cat].chapters;
     var nextLabel = !last ? (ts.kind === 'lesson' ? '下一課' : '下一關') : ts.ch + 1 < chs.length && chapUnlocked(ts.cat, ts.ch + 1) ? '下一章' : '回到選關';
     var items = [{ label: nextLabel, primary: true, ok: tsNext }, { label: '再玩一次', ok: function () { transition(tsRetry); } }];
-    if (nextLabel !== '回到選關') items.push({ label: '回到選關', ok: function () { openLevels(ts.cat, ts.ch, ts.lv); } });
+    if (nextLabel !== '回到選關') items.push({ label: '回到選關', ok: tsBack });
     var l = new List(items);
     l.kind = 'tsWin'; l.side = true;
     return l;
@@ -1031,7 +1165,7 @@
   function tsFailList() {
     var ts = S.game.ts, items = [{ label: '再試一次', primary: true, ok: function () { transition(tsRetry); } }];
     if (ts.kind === 'puzzle') items.push({ label: '給我提示', ok: function () { tsRetry(); tsHint(); } });
-    items.push({ label: '回到選關', ok: function () { openLevels(ts.cat, ts.ch, ts.lv); } });
+    items.push({ label: ts.daily ? '回到主畫面' : '回到選關', ok: tsBack });
     var l = new List(items);
     l.kind = 'tsFail'; l.side = true;
     return l;
@@ -1045,10 +1179,11 @@
     } else {
       items.push({ label: ts.kind === 'lesson' ? '從頭開始' : '再試一次', ok: function () { S.overlay = null; tsRetry(); } });
       if (ts.kind === 'puzzle') items.push({ label: '給我提示', ok: tsHint });
+      if (Speech.available() && settings.voice !== false) items.push({ label: '再唸一次題目', ok: function () { S.overlay = null; Speech.say(levelSpeech()); } });
       items.push(musicItem());
       items.push(soundItem());
     }
-    items.push({ label: '回到選關', ok: function () { openLevels(ts.cat, ts.ch, ts.lv); } });
+    items.push({ label: ts.daily ? '回到主畫面' : '回到選關', ok: tsBack });
     items.push({ label: '回到主畫面', ok: toMenu });
     var l = new List(items);
     l.kind = 'game';
@@ -1155,6 +1290,7 @@
       c.restore();
     });
     drawToast(c, W / 2, 1960, 'center');
+    gridHits(CATS.length, CAT_GRID, function () { return S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0 }; }, true);
     drawKeyGuide(c, 210, 2040, [['arrows', '選擇'], ['OK', '進去'], ['返回', '回到主畫面']]);
   }
 
@@ -1184,6 +1320,7 @@
       c.restore();
     });
     drawToast(c, W / 2, 1960, 'center');
+    gridHits(chs.length, CHAPTER_GRID, function () { return S.tsSel.ch; }, function (i) { S.tsSel.ch = i; }, true);
     drawKeyGuide(c, 210, 2040, [['arrows', '選擇'], ['OK', '開始'], ['返回', '選類別']]);
   }
 
@@ -1245,9 +1382,20 @@
       if (done) drawCheck(c, cx - 40 + lw / 2 + 60, rc.y + 528, 32, t.accent);
       c.restore();
     });
+    gridHits(lvs.length, LEVEL_GRID, function () { return S.tsSel.lv; }, function (i) { S.tsSel.lv = i; }, true);
     drawKeyGuide(c, 210, 2040, [['arrows', '選擇'], ['OK', '開始'], ['返回', '選章節']]);
   }
 
+  /** Grid cards: hovering selects, a tap selects and (if open) opens. */
+  function gridHits(n, grid, sel, choose, open) {
+    for (var i = 0; i < n; i++) (function (i) {
+      var rc = gridRect(i, grid);
+      hit(rc.x, rc.y, rc.w, rc.h, function () {
+        if (sel() !== i) { choose(i); Sound.tick(0, 0.06); }
+        if (open) onKey('ok');
+      }, function () { if (sel() !== i) { choose(i); Sound.tick(0, 0.04); } });
+    })(i);
+  }
   function tsGridKey(k) {
     var sel = S.tsSel;
     if (S.screen === 'tsCats') {
@@ -1361,7 +1509,7 @@
   }
   function drawTsPanel(c) {
     var t = theme(), g = S.game, ts = g.ts, tm = now(), X = PANEL_X + 10, chap = ts.chap, it = ts.prob, head = levelHead(ts);
-    ZH.draw(c, CATS[ts.cat].title + '　' + chap.title, X, 215, 64, t.sub, { weight: '500' });
+    ZH.draw(c, (ts.daily ? '每日一題　' : CATS[ts.cat].title + '　') + chap.title, X, 215, 64, ts.daily ? t.accent : t.sub, { weight: ts.daily ? 'bold' : '500' });
     var rc = cardRect(), pulse = 0.5 + 0.5 * Math.sin(tm / 400);
     c.save();
     c.shadowColor = t.accent; c.shadowBlur = 30 + 30 * pulse;
@@ -1404,7 +1552,7 @@
       wrapText(c, pg.text, PANEL_W - 40, 72, { weight: 'bold' }).slice(0, 4).forEach(function (ln) { ZH.draw(c, ln, X + (1 - tk) * 60, y, 72, t.text, { weight: 'bold' }); y += 142; });
       c.restore();
       drawDots(c, X + 30 + (pages - 1) * 16 * 2.9 / 2, 1440, pages, function (k) { return k < ts.page || (k === ts.page && (!pg.ask || ts.done)); }, 16, ts.page);
-      var prompt = asking ? '選一個點，按 OK' : ts.page + 1 < pages ? '按 OK 看下一頁' : '按 OK 完成這一課';
+      var prompt = asking ? (S.pointer ? '點一下要選的點' : '選一個點，按 OK') : okWord(ts.page + 1 < pages ? '按 OK 看下一頁' : '按 OK 完成這一課');
       var bounce = asking ? 0 : Math.sin(tm / 260) * 8;
       ZH.draw(c, prompt, X, 1590 + bounce, 72, t.accent, { weight: 'bold' });
       keys = asking ? [['arrows', '移動'], ['OK', '選這裡'], ['返回', '選單']] : [['OK', '下一頁'], ['返回', '選單']];
@@ -1424,16 +1572,20 @@
         [-1, 1].forEach(function (s) {
           var can = ts.state === 'play' && (s < 0 ? ts.num > 0 : ts.num < (it.max || 9));
           var ax = cx + s * (bw / 2 + 120) + s * Math.sin(tm / 300) * 6 * (can ? 1 : 0);
+          hit(ax - 110, cy - 130, 220, 260, function () { valueKey(s < 0 ? 'left' : 'right'); });
           c.save(); c.globalAlpha = can ? 1 : 0.25; c.fillStyle = t.accent;
           c.beginPath(); c.moveTo(ax + s * 50, cy); c.lineTo(ax - s * 30, cy - 60); c.lineTo(ax - s * 30, cy + 60); c.closePath(); c.fill();
           c.restore();
         });
+        hit(cx - bw / 2, cy - bh / 2, bw, bh, function () { valueKey('ok'); });
         keys = [['arrows', '選數字'], ['OK', '確定'], ['返回', '選單']];
       } else {
         var n = it.options.length, ow = (PANEL_W - 60 * (n - 1) - 40) / n, oh = 230;
         it.options.forEach(function (label, i) {
           var ox = X + 10 + i * (ow + 60), oy = cy - oh / 2, on = i === ts.opt;
           var right = ts.reveal && i === it.answer;
+          hit(ox, oy, ow, oh, function () { if (ts.state !== 'play') return; ts.opt = i; valueKey('ok'); },
+            function () { if (ts.state === 'play' && ts.opt !== i) { ts.opt = i; ts.valT0 = now(); Sound.tick(0, 0.04); } });
           c.save();
           if (on) { c.translate(ox + ow / 2 + (on ? shakeX : 0), cy); c.scale(pop, pop); c.translate(-(ox + ow / 2), -cy); }
           if (on && t.glow) { c.shadowColor = t.accent; c.shadowBlur = 40; }
@@ -1552,6 +1704,625 @@
       });
       c.restore();
     }
+  }
+
+  // ------------------------------------------------------------ 貼紙
+  // Stickers are earned by solving levels, winning games, playing with family
+  // and watching a review. The emoji are drawn by the system emoji font.
+  var STICKERS = [
+    { id: 'lv1', e: '🌱', name: '小芽', how: '第一次過關', bg: '#7ed957' },
+    { id: 'lv10', e: '⭐', name: '星星', how: '過了 10 關', bg: '#ffd23f' },
+    { id: 'lv30', e: '🌟', name: '亮晶晶', how: '過了 30 關', bg: '#ffb347' },
+    { id: 'lv60', e: '🏅', name: '獎牌', how: '過了 60 關', bg: '#ff8c42' },
+    { id: 'lv100', e: '🏆', name: '獎盃', how: '過了 100 關', bg: '#f4a259' },
+    { id: 'lvall', e: '👑', name: '皇冠', how: '全部的關卡都過關', bg: '#c084fc' },
+    { id: 'lesson', e: '📖', name: '小書本', how: '學完「認識圍棋」', bg: '#60a5fa' },
+    { id: 'cat0', e: '🐣', name: '小雞', how: '「入門」全部過關', bg: '#fde047' },
+    { id: 'cat1', e: '🦊', name: '狐狸', how: '「吃子」全部過關', bg: '#fb923c' },
+    { id: 'cat2', e: '🐢', name: '烏龜', how: '「死活」全部過關', bg: '#4ade80' },
+    { id: 'cat3', e: '🦉', name: '貓頭鷹', how: '「數地和下棋」全部過關', bg: '#a78bfa' },
+    { id: 'game1', e: '🎈', name: '氣球', how: '下完第一盤棋', bg: '#f87171' },
+    { id: 'games10', e: '🚀', name: '火箭', how: '下完 10 盤棋', bg: '#38bdf8' },
+    { id: 'win1', e: '🍭', name: '棒棒糖', how: '第一次贏電腦', bg: '#f472b6' },
+    { id: 'win28', e: '🐰', name: '兔子', how: '贏 28 級的電腦', bg: '#fbcfe8' },
+    { id: 'win25', e: '🐼', name: '熊貓', how: '贏 25 級的電腦', bg: '#d1d5db' },
+    { id: 'win20', e: '🐯', name: '老虎', how: '贏 20 級的電腦', bg: '#fdba74' },
+    { id: 'win15', e: '🦁', name: '獅子', how: '贏 15 級的電腦', bg: '#fcd34d' },
+    { id: 'win10', e: '🐉', name: '龍', how: '贏 10 級的電腦', bg: '#86efac' },
+    { id: 'board13', e: '🍀', name: '幸運草', how: '在 13 路棋盤贏電腦', bg: '#6ee7b7' },
+    { id: 'board19', e: '🌈', name: '彩虹', how: '在 19 路棋盤贏電腦', bg: '#93c5fd' },
+    { id: 'caps10', e: '🍪', name: '餅乾', how: '一盤棋吃掉 10 顆子', bg: '#d6a26a' },
+    { id: 'pvp', e: '🤝', name: '好朋友', how: '跟家人下完一盤棋', bg: '#fca5a5' },
+    { id: 'review', e: '🔍', name: '放大鏡', how: '第一次看覆盤', bg: '#7dd3fc' },
+    { id: 'daily1', e: '📅', name: '小日曆', how: '第一次做完每日一題', bg: '#fda4af' },
+    { id: 'streak3', e: '🔥', name: '小火苗', how: '每日一題連續 3 天', bg: '#fb7185' },
+    { id: 'streak7', e: '🌞', name: '太陽', how: '每日一題連續 7 天', bg: '#facc15' },
+    { id: 'streak30', e: '🌙', name: '月亮', how: '每日一題連續 30 天', bg: '#818cf8' },
+    { id: 'games30', e: '🛸', name: '飛碟', how: '下完 30 盤棋', bg: '#5eead4' },
+    { id: 'wins10', e: '🦄', name: '獨角獸', how: '贏電腦 10 盤', bg: '#f0abfc' },
+    { id: 'pvp10', e: '🧸', name: '小熊', how: '跟家人下完 10 盤棋', bg: '#e9b77c' },
+    { id: 'compass', e: '🧭', name: '指南針', how: '「方向感」全部過關', bg: '#94a3b8' },
+  ];
+  var stk = load('weiqi.stickers', null) || {};
+  stk.got = stk.got || {};
+  ['games', 'wins', 'pvp', 'reviews', 'maxCaps'].forEach(function (k) { stk[k] = stk[k] || 0; });
+  stk.bestKyu = stk.bestKyu || 99; stk.winSizes = stk.winSizes || {};
+  function stickerCount() { return STICKERS.filter(function (s) { return stk.got[s.id]; }).length; }
+  function stickerEarned(id) {
+    var n = solvedIn(ALL_LEVELS);
+    switch (id) {
+      case 'lv1': return n >= 1;
+      case 'lv10': return n >= 10;
+      case 'lv30': return n >= 30;
+      case 'lv60': return n >= 60;
+      case 'lv100': return n >= 100;
+      case 'lvall': return n >= ALL_LEVELS.length;
+      case 'lesson': return CATS[0] && solvedIn(CATS[0].chapters[0].levels) === CATS[0].chapters[0].levels.length;
+      case 'cat0': case 'cat1': case 'cat2': case 'cat3':
+        var ci = +id.charAt(3), lv = CATS[ci] ? catLevels(ci) : [];
+        return lv.length > 0 && solvedIn(lv) === lv.length;
+      case 'game1': return stk.games >= 1;
+      case 'games10': return stk.games >= 10;
+      case 'win1': return stk.wins >= 1;
+      case 'win28': return stk.bestKyu <= 28;
+      case 'win25': return stk.bestKyu <= 25;
+      case 'win20': return stk.bestKyu <= 20;
+      case 'win15': return stk.bestKyu <= 15;
+      case 'win10': return stk.bestKyu <= 10;
+      case 'board13': return !!stk.winSizes[13];
+      case 'board19': return !!stk.winSizes[19];
+      case 'caps10': return stk.maxCaps >= 10;
+      case 'pvp': return stk.pvp >= 1;
+      case 'review': return stk.reviews >= 1;
+      case 'daily1': return daily.total >= 1;
+      case 'streak3': return daily.best >= 3;
+      case 'streak7': return daily.best >= 7;
+      case 'streak30': return daily.best >= 30;
+      case 'games30': return stk.games >= 30;
+      case 'wins10': return stk.wins >= 10;
+      case 'pvp10': return stk.pvp >= 10;
+      case 'compass':
+        var cc = chapterByKey('dir');
+        return !!cc && solvedIn(cc.levels) === cc.levels.length;
+    }
+    return false;
+  }
+  /** Grants every sticker whose condition now holds; shows them unless quiet. */
+  function checkStickers(quiet) {
+    var fresh = STICKERS.filter(function (s) { return !stk.got[s.id] && stickerEarned(s.id); });
+    if (!fresh.length) return;
+    fresh.forEach(function (s) { stk.got[s.id] = Date.now(); });
+    store('weiqi.stickers', stk);
+    if (quiet) return;
+    S.stickerQueue = (S.stickerQueue || []).concat(fresh.map(function (s) { return s.id; }));
+    if (!S.stickerPop) nextSticker(1300);
+  }
+  function nextSticker(delay) {
+    var id = S.stickerQueue && S.stickerQueue.shift();
+    if (id) { var sp = STICKERS.filter(function (x) { return x.id === id; })[0]; setTimeout(function () { Speech.say('得到新貼紙！' + sp.name); }, (delay || 0) + 300); }
+    S.stickerPop = id ? { id: id, t0: now() + (delay || 0) } : null;
+  }
+  function stickerShowing() { return S.stickerPop && now() >= S.stickerPop.t0; }
+  /** Called once per finished game (not missions). */
+  function recordGame(winner) {
+    var g = S.game;
+    if (!g || g.counted) return;
+    g.counted = true;
+    recordResult(g, winner);
+    stk.games++;
+    var b = g.board, caps = g.pvp ? Math.max(b.capB, b.capW) : g.human === BLACK ? b.capB : b.capW;
+    stk.maxCaps = Math.max(stk.maxCaps, caps);
+    if (g.pvp) stk.pvp++;
+    else if (winner === g.human) {
+      stk.wins++;
+      stk.bestKyu = Math.min(stk.bestKyu, g.kyu);
+      stk.winSizes[g.size] = 1;
+    }
+    store('weiqi.stickers', stk);
+    checkStickers();
+  }
+
+  function drawSticker(c, s, x, y, R, got, tilt) {
+    c.save();
+    c.translate(x, y); c.rotate(tilt || 0);
+    c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = R * 0.25; c.shadowOffsetY = R * 0.08;
+    c.beginPath(); c.arc(0, 0, R, 0, 6.28);
+    c.fillStyle = got ? '#ffffff' : 'rgba(255,255,255,0.10)'; c.fill();
+    c.shadowColor = 'transparent';
+    c.beginPath(); c.arc(0, 0, R * 0.88, 0, 6.28);
+    if (got) {
+      var gr = c.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, s.bg); gr.addColorStop(1, hexToRgba(s.bg, 0.8));
+      c.fillStyle = gr;
+    } else c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.fill();
+    c.font = Math.round(R * 1.05) + 'px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (got) c.fillText(s.e, 0, R * 0.08);
+    else {
+      c.globalAlpha = 0.18; c.fillText(s.e, 0, R * 0.08);
+      c.globalAlpha = 1; drawLock(c, 0, R * 0.05, R * 0.55, 'rgba(255,255,255,0.75)');
+    }
+    // Shine.
+    if (got) {
+      c.globalAlpha = 0.35; c.fillStyle = '#ffffff';
+      c.beginPath(); c.ellipse(-R * 0.38, -R * 0.5, R * 0.28, R * 0.13, -0.6, 0, 6.28); c.fill();
+    }
+    c.restore();
+  }
+
+  var STK_GRID = { x: 190, y: 510, cols: 8, cw: 398, ch: 300, gx: 34, gy: 22 };
+  function openStickers() {
+    transition(function () {
+      S.screen = 'stickers'; S.tsT0 = now();
+      if (S.stkSel === undefined) S.stkSel = 0;
+    });
+  }
+  function drawStickers(c) {
+    var t = theme(), sel = S.stkSel, tm = now();
+    drawTsTitle(c, '我的貼紙', '收集了 ' + stickerCount() + ' / ' + STICKERS.length + ' 張');
+    ZH.draw(c, '過關、贏棋、每日一題、跟家人下棋，都可以得到貼紙喔！', 196, 440, 60, t.sub, { weight: '500' });
+    drawFocus(c, gridRect(sel, STK_GRID));
+    STICKERS.forEach(function (s, i) {
+      var rc = gridRect(i, STK_GRID), got = !!stk.got[s.id], cx = rc.x + rc.w / 2;
+      c.save();
+      drawCardBg(c, rc, i === sel, i * 0.4);
+      var bob = i === sel ? Math.sin(tm / 300) * 8 : 0, tilt = got ? ((i * 37) % 11 - 5) * 0.02 : 0;
+      drawSticker(c, s, cx, rc.y + 118 + bob, 92, got, tilt);
+      ZH.draw(c, got ? s.name : '？', cx, rc.y + 252, 50, i === sel ? t.text : t.sub, { weight: 'bold', align: 'center' });
+      c.restore();
+    });
+    var s = STICKERS[sel], got = !!stk.got[s.id];
+    var w1 = ZH.draw(c, got ? s.name : '還沒拿到', 196, 1880, 80, got ? t.accent : t.sub, { weight: 'bold' });
+    ZH.draw(c, (got ? '' : '怎麼拿：') + s.how, 196 + w1 + 80, 1886, 62, t.text, { weight: '500' });
+    gridHits(STICKERS.length, STK_GRID, function () { return S.stkSel; }, function (i) { S.stkSel = i; }, false);
+    drawKeyGuide(c, 210, 2040, [['arrows', '選擇'], ['返回', '回到主畫面']]);
+  }
+  function stickersKey(k) {
+    if (k === 'back') { Sound.back(); toMenu(); return; }
+    if (k === 'ok') return;
+    S.stkSel = gridKey(k, S.stkSel, STICKERS.length, STK_GRID.cols);
+  }
+  /** "You got a new sticker!" card on top of everything. */
+  function drawStickerPop(c) {
+    var t = theme(), p = S.stickerPop, s = STICKERS.filter(function (x) { return x.id === p.id; })[0], tm = now();
+    var k = ease.outCubic(prog(p.t0, 350)), sk = ease.outBack(prog(p.t0, 650, 150));
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,' + (0.7 * k) + ')'; c.fillRect(0, 0, W, H);
+    c.globalAlpha = k;
+    var cx = W / 2, cy = 900;
+    c.save(); c.translate(cx, cy); c.rotate(tm / 2500);
+    for (var i = 0; i < 16; i++) {
+      c.rotate(Math.PI / 8);
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(-70 * sk, -820 * sk); c.lineTo(70 * sk, -820 * sk); c.closePath();
+      c.fillStyle = hexToRgba(s.bg, 0.16); c.fill();
+    }
+    c.restore();
+    ZH.draw(c, '得到新貼紙！', cx, 300, 150, t.accent, { weight: '900', serif: true, align: 'center' });
+    drawSticker(c, s, cx, cy, 330 * sk, true, Math.sin(tm / 500) * 0.06);
+    ZH.draw(c, s.name, cx, 1380, 120, '#ffffff', { weight: 'bold', align: 'center' });
+    ZH.draw(c, s.how, cx, 1560, 70, 'rgba(255,255,255,0.85)', { weight: '500', align: 'center' });
+    var more = S.stickerQueue && S.stickerQueue.length;
+    ZH.draw(c, okWord(more ? '按 OK 看下一張' : '按 OK 繼續'), cx, 1820 + Math.sin(tm / 260) * 8, 70, t.accent, { weight: 'bold', align: 'center' });
+    c.restore();
+  }
+
+  // ------------------------------------------------------------ 覆盤
+  // Steps through a finished game. In the background the computer looks at
+  // every position; a move that loses a lot of winning chances is marked
+  // "不太好" with the computer's choice shown beside it.
+  var COORD_LETTERS = 'ABCDEFGHJKLMNOPQRST';
+  function pointName(n, p) { return COORD_LETTERS.charAt(p % n) + (n - Math.floor(p / n)); }
+  function openReview() {
+    var g = S.game;
+    if (!g || !g.moves.length) { toast('還沒有下棋喔'); return; }
+    ai.cancel();
+    stk.reviews++; store('weiqi.stickers', stk);
+    var rv = { moves: g.moves.slice(), size: g.size, handicap: g.rules.handicap || 0, human: g.human, pvp: !!g.pvp,
+      idx: g.moves.length, W: [], best: [], done: 0, auto: false, next: 0, t0: now() };
+    transition(function () {
+      S.overlay = null; S.toast = null;
+      S.rv = rv; S.screen = 'review'; S.tsT0 = now();
+      rvAnalyse(rv, 0);
+    });
+    checkStickers();
+  }
+  function rvBoard(rv, i) { return replay(rv.size, rv.moves.slice(0, i), rv.handicap); }
+  function rvAnalyse(rv, i) {
+    if (S.rv !== rv || S.screen !== 'review' || i > rv.moves.length) return;
+    var b = rvBoard(rv, i), n = rv.size;
+    var playouts = n <= 9 ? 1500 : n <= 13 ? 1800 : 2200, millis = n <= 9 ? 500 : n <= 13 ? 800 : 1100;
+    ai.analyse(b, playouts, millis).then(function (r) {
+      if (S.rv !== rv) return;
+      rv.W[i] = r.winRate; rv.best[i] = r.point; rv.done = i + 1;
+      rvAnalyse(rv, i + 1);
+    }).catch(function () { /* cancelled */ });
+  }
+  /** Verdict on move i (0-based): 'bad', 'best', 'ok', or null while unknown. */
+  function rvVerdict(rv, i) {
+    var m = rv.moves[i];
+    if (m === undefined || m === PASS || rv.W[i] === undefined || rv.W[i + 1] === undefined) return null;
+    var mover = rvBoard(rv, i).toMove;
+    if (!rv.pvp && mover !== rv.human) return 'ok';
+    if (m === rv.best[i]) return 'best';
+    // The search is optimistic for whoever is to move, so every move seems to
+    // lose a little. Measure that against the game's typical move.
+    var loss = rv.W[i] - (1 - rv.W[i + 1]) - rvBias(rv);
+    return loss >= 0.15 && rv.W[i] > 0.12 ? 'bad' : 'ok';
+  }
+  function rvBias(rv) {
+    if (rv.biasAt === rv.done) return rv.bias;
+    var ls = [];
+    for (var j = 0; j + 1 < rv.W.length; j++) {
+      if (rv.W[j] !== undefined && rv.W[j + 1] !== undefined && rv.moves[j] !== PASS) ls.push(rv.W[j] - (1 - rv.W[j + 1]));
+    }
+    ls.sort(function (a, b) { return a - b; });
+    rv.bias = ls.length >= 4 ? Math.max(0, Math.min(0.15, ls[ls.length >> 1])) : 0.1;
+    rv.biasAt = rv.done;
+    return rv.bias;
+  }
+  function rvEdge(n, p) { var x = p % n, y = (p / n) | 0; return x === 0 || y === 0 || x === n - 1 || y === n - 1; }
+  function rvJump(dir) {
+    var rv = S.rv, i = rv.idx - 1 + dir;
+    for (; i >= 0 && i < rv.moves.length; i += dir) {
+      if (rvVerdict(rv, i) === 'bad') { rv.idx = i + 1; Sound.tick(); return; }
+    }
+    toast(dir > 0 ? '後面沒有要注意的棋了' : '前面沒有要注意的棋了');
+  }
+  function reviewKey(k) {
+    var rv = S.rv;
+    if (k === 'back') {
+      Sound.back(); ai.cancel();
+      transition(function () { S.screen = 'game'; S.rv = null; S.overlay = S.result ? resultList() : null; if (S.overlay) S.overlay.t0 = now(); });
+      return;
+    }
+    if (k === 'ok') { rv.auto = !rv.auto; if (rv.auto && rv.idx >= rv.moves.length) rv.idx = 0; rv.next = now() + 300; Sound.select(); return; }
+    rv.auto = false;
+    if (k === 'left' && rv.idx > 0) { rv.idx--; Sound.tick(); }
+    else if (k === 'right' && rv.idx < rv.moves.length) { rv.idx++; Sound.tick(); }
+    else if (k === 'up') rvJump(-1);
+    else if (k === 'down') rvJump(1);
+  }
+  function drawReview(c) {
+    var t = theme(), rv = S.rv, tm = now(), g = gameGeom(), r = g.cell * 0.48, n = rv.size, X = PANEL_X + 10;
+    if (rv.auto && tm >= rv.next) {
+      if (rv.idx < rv.moves.length) { rv.idx++; rv.next = tm + 900; Sound.stone(0.1); } else rv.auto = false;
+    }
+    var b = rvBoard(rv, rv.idx), i = rv.idx - 1, m = rv.moves[i], verdict = i >= 0 ? rvVerdict(rv, i) : null;
+    drawStonesOn(c, g, b, []);
+    // Number on the last stone.
+    if (m !== undefined && m !== PASS && b.cells[m] !== EMPTY) {
+      c.save();
+      c.font = font(r * (rv.idx >= 100 ? 0.7 : 0.85), 'bold'); c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = b.cells[m] === BLACK ? '#ffffff' : '#151515';
+      c.fillText(String(rv.idx), g.px(m), g.py(m) + r * 0.05);
+      c.restore();
+      ringAt(c, g.px(m), g.py(m), r, 0.5 + 0.5 * Math.sin(tm / 260), verdict === 'bad' ? '#ff5a4e' : t.accent);
+    }
+    var mover = i >= 0 ? rvBoard(rv, i).toMove : BLACK, alt = verdict === 'bad' ? rv.best[i] : undefined;
+    if (alt !== undefined && alt !== PASS && rvEdge(n, alt) && rv.moves.length > 12) alt = undefined; // first-line advice is usually noise
+    if (alt !== undefined && alt !== PASS && b.cells[alt] === EMPTY) {
+      drawStone(c, mover, g.px(alt), g.py(alt), r, 0.45 + 0.1 * Math.sin(tm / 300), 0);
+      c.save();
+      c.strokeStyle = t.accent; c.lineWidth = r * 0.14;
+      if (c.setLineDash) { c.setLineDash([r * 0.35, r * 0.25]); c.lineDashOffset = -tm / 25; }
+      c.beginPath(); c.arc(g.px(alt), g.py(alt), r * 1.05, 0, 6.28); c.stroke();
+      c.restore();
+    }
+
+    // Panel.
+    ZH.draw(c, '覆盤　' + n + ' 路' + (rv.pvp ? '　兩個人下' : ''), X, 215, 64, t.sub, { weight: '500' });
+    var rc = { x: PANEL_X, y: 300, w: PANEL_W, h: 330 };
+    c.save(); rrect(c, rc.x, rc.y, rc.w, rc.h, 54); c.fillStyle = t.panelHi; c.fill(); c.restore();
+    if (i < 0) {
+      ZH.draw(c, '還沒開始下', rc.x + 60, rc.y + rc.h / 2, 100, t.text, { weight: 'bold' });
+    } else {
+      drawStone(c, mover, rc.x + 150, rc.y + rc.h / 2, 90, 1, 0);
+      var who = (mover === BLACK ? '黑棋' : '白棋') + (rv.pvp ? '' : mover === rv.human ? '（你）' : '（電腦）');
+      ZH.draw(c, '第 ' + rv.idx + ' 手', rc.x + 300, rc.y + 100, 92, t.text, { weight: 'bold' });
+      ZH.draw(c, who + (m === PASS ? '跳過' : '下在 ' + pointName(n, m)), rc.x + 300, rc.y + 230, 64, t.sub, { weight: '500' });
+    }
+    // What the computer thinks of this move.
+    var vy = 760;
+    if (i >= 0 && m !== PASS) {
+      if (verdict === null) ZH.draw(c, '電腦正在看這一手…', X, vy, 72, t.sub, { weight: '500' });
+      else if (verdict === 'bad') {
+        ZH.draw(c, '這一手不太好', X, vy, 92, '#ff7a6e', { weight: 'bold' });
+        if (alt !== undefined && alt !== PASS) ZH.draw(c, '下在 ' + pointName(n, alt) + ' 會比較好（虛線圈的地方）', X, vy + 120, 60, t.text, { weight: '500' });
+      } else if (verdict === 'best') ZH.draw(c, '好棋！跟電腦想的一樣', X, vy, 84, t.accent, { weight: 'bold' });
+      else ZH.draw(c, '這一手還不錯', X, vy, 76, t.text, { weight: 'bold' });
+    }
+    // Black's chances over the game.
+    var gx = X, gy = 1060, gw = PANEL_W - 20, gh = 380, N = rv.moves.length;
+    ZH.draw(c, '黑棋的機會', gx, gy - 50, 56, t.sub, { weight: '500' });
+    c.save();
+    rrect(c, gx, gy, gw, gh, 30); c.fillStyle = t.panel; c.fill(); c.clip();
+    c.strokeStyle = hexToRgba(t.sub, 0.4); c.lineWidth = 3;
+    if (c.setLineDash) c.setLineDash([12, 12]);
+    c.beginPath(); c.moveTo(gx, gy + gh / 2); c.lineTo(gx + gw, gy + gh / 2); c.stroke();
+    if (c.setLineDash) c.setLineDash([]);
+    var px = function (j) { return gx + 20 + (gw - 40) * (N ? j / N : 0); };
+    var py = function (j) {
+      var w = rv.W[j], toB = rvToMoveBlack(rv, j);
+      var bp = toB ? w : 1 - w;
+      return gy + 20 + (gh - 40) * (1 - bp);
+    };
+    if (rv.done > 1) {
+      c.beginPath(); c.moveTo(px(0), gy + gh);
+      for (var j = 0; j < rv.done; j++) c.lineTo(px(j), py(j));
+      c.lineTo(px(rv.done - 1), gy + gh); c.closePath();
+      c.fillStyle = 'rgba(15,15,15,0.55)'; c.fill();
+      c.beginPath();
+      for (j = 0; j < rv.done; j++) { if (j) c.lineTo(px(j), py(j)); else c.moveTo(px(j), py(j)); }
+      c.strokeStyle = t.accent; c.lineWidth = 6; c.stroke();
+      for (j = 0; j < N; j++) {
+        if (rvVerdict(rv, j) !== 'bad') continue;
+        c.fillStyle = '#ff5a4e'; c.beginPath(); c.arc(px(j + 1), py(j + 1), 13, 0, 6.28); c.fill();
+      }
+    }
+    c.strokeStyle = t.text; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(px(rv.idx), gy); c.lineTo(px(rv.idx), gy + gh); c.stroke();
+    c.restore();
+    if (rv.done <= N) {
+      var pk = rv.done / (N + 1);
+      ZH.draw(c, '電腦分析中 ' + Math.round(pk * 100) + '%', gx, gy + gh + 80, 54, t.sub, { weight: '500' });
+      drawBar(c, gx + 520, gy + gh + 64, gw - 520, 30, pk);
+    } else {
+      var bads = 0;
+      for (j = 0; j < N; j++) if (rvVerdict(rv, j) === 'bad') bads++;
+      ZH.draw(c, bads ? '紅點是要注意的棋，共 ' + bads + ' 手' : '分析完了，沒有很差的棋，好棒！', gx, gy + gh + 80, 54, t.sub, { weight: '500' });
+    }
+    drawToast(c, X, 1740, 'left');
+    drawKeyGuide(c, X, 1930, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '結束']]);
+    ZH.draw(c, '左右鍵：一手一手看', X, 1620, 54, hexToRgba(t.sub, 0.85), { weight: '500' });
+    ZH.draw(c, '上下鍵：跳到要注意的棋', X, 1710, 54, hexToRgba(t.sub, 0.85), { weight: '500' });
+  }
+  function rvToMoveBlack(rv, j) {
+    // Black moves first without handicap; with handicap white starts.
+    var first = rv.handicap ? WHITE : BLACK;
+    return (j % 2 === 0) === (first === BLACK);
+  }
+
+  // ---------------------------------------------------------- dates
+  function dayStr(d) {
+    d = d || new Date();
+    var m = d.getMonth() + 1, dd = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dd < 10 ? '0' : '') + dd;
+  }
+  function dayOffset(n) { var d = new Date(); d.setDate(d.getDate() + n); return dayStr(d); }
+  function dayNumber(s) { var p = s.split('-'); return Math.round(Date.UTC(+p[0], p[1] - 1, +p[2]) / 86400000); }
+
+  // ---------------------------------------------------------- game records
+  // rec.kyu[k] = [games, wins] against the computer; rec.recent = newest first.
+  var rec = load('weiqi.records', null) || {};
+  rec.kyu = rec.kyu || {}; rec.recent = rec.recent || []; rec.pvp = rec.pvp || 0;
+  function recordResult(g, winner) {
+    var e = { d: dayStr(), s: g.size };
+    if (g.pvp) { rec.pvp++; e.p = 1; e.w = winner === BLACK ? 'B' : 'W'; }
+    else {
+      var row = rec.kyu[g.kyu] || [0, 0];
+      row[0]++; if (winner === g.human) row[1]++;
+      rec.kyu[g.kyu] = row; e.k = g.kyu; e.win = winner === g.human ? 1 : 0;
+    }
+    rec.recent.unshift(e);
+    rec.recent.length = Math.min(rec.recent.length, 30);
+    store('weiqi.records', rec);
+  }
+  function recTotals() {
+    var games = 0, wins = 0;
+    Object.keys(rec.kyu).forEach(function (k) { games += rec.kyu[k][0]; wins += rec.kyu[k][1]; });
+    return { games: games, wins: wins };
+  }
+
+  // ---------------------------------------------------------- daily puzzle
+  var daily = load('weiqi.daily', null) || {};
+  daily.streak = daily.streak || 0; daily.best = daily.best || 0; daily.total = daily.total || 0;
+  function dailyStreak() { return daily.last === dayStr() || daily.last === dayOffset(-1) ? daily.streak : 0; }
+  function dailyDone() { return daily.last === dayStr(); }
+  function findLevel(id) {
+    for (var ci = 0; ci < CATS.length; ci++) {
+      var chs = CATS[ci].chapters;
+      for (var h = 0; h < chs.length; h++) {
+        for (var l = 0; l < chs[h].levels.length; l++) if (chs[h].levels[l].id === id) return { cat: ci, ch: h, lv: l };
+      }
+    }
+    return null;
+  }
+  /** Today's puzzle: from chapters the child can open, unsolved ones first. Fixed for the day. */
+  function dailyPick() {
+    var today = dayStr();
+    if (daily.pick && daily.pick.d === today && findLevel(daily.pick.id)) return findLevel(daily.pick.id);
+    var open = [], fresh = [];
+    CATS.forEach(function (cat, ci) {
+      cat.chapters.forEach(function (chap, h) {
+        if (!chapUnlocked(ci, h)) return;
+        chap.levels.forEach(function (lv, l) {
+          if (lv.kind !== 'puzzle') return;
+          var at = { cat: ci, ch: h, lv: l, id: lv.id };
+          open.push(at);
+          if (!tsProgress.solved[lv.id]) fresh.push(at);
+        });
+      });
+    });
+    var pool = fresh.length ? fresh.slice(0, 20) : open;
+    if (!pool.length) return null;
+    var n = dayNumber(today), pick = pool[(n * 7919) % pool.length];
+    daily.pick = { d: today, id: pick.id };
+    store('weiqi.daily', daily);
+    return pick;
+  }
+  function openDaily() {
+    var at = dailyPick();
+    if (!at) { toast('先去教學關卡玩一下吧'); return; }
+    Sound.select();
+    transition(function () { clearPlay(); startLevel(at.cat, at.ch, at.lv); S.game.ts.daily = true; });
+  }
+  function dailySolved() {
+    var today = dayStr();
+    if (daily.last === today) return false;
+    daily.streak = daily.last === dayOffset(-1) ? daily.streak + 1 : 1;
+    daily.best = Math.max(daily.best, daily.streak);
+    daily.total++;
+    daily.last = today;
+    store('weiqi.daily', daily);
+    return true;
+  }
+  /** Where 回到選關 goes: the level list, or the main menu after the daily puzzle. */
+  function tsBack() {
+    var ts = S.game.ts;
+    if (ts.daily) toMenu(); else openLevels(ts.cat, ts.ch, ts.lv);
+  }
+
+  // ---------------------------------------------------------- play time
+  // Minutes on screen per day (only while someone pressed a key in the last 3 minutes).
+  var playTime = load('weiqi.time', null) || {};
+  playTime.days = playTime.days || {};
+  var timeTick = { last: 0, saved: 0 };
+  var LIMITS = [0, 20, 30, 45, 60, 90];
+  function trackTime(tm) {
+    var dt = timeTick.last ? tm - timeTick.last : 0;
+    timeTick.last = tm;
+    if (dt <= 0 || dt > 2000 || S.paused || tm - (S.lastInput || 0) > 180000) return;
+    var today = dayStr();
+    playTime.days[today] = (playTime.days[today] || 0) + dt;
+    if (tm - timeTick.saved > 30000) {
+      timeTick.saved = tm;
+      var keys = Object.keys(playTime.days).sort();
+      while (keys.length > 21) delete playTime.days[keys.shift()];
+      store('weiqi.time', playTime);
+    }
+    var lim = settings.limit || 0;
+    if (lim && playTime.days[today] >= lim * 60000 && !S.restPop && !S.fade && S.screen !== 'splash' && tm >= (S.restNext || 0)) {
+      S.restPop = { t0: tm, min: Math.round(playTime.days[today] / 60000) };
+      Speech.say('今天玩了 ' + S.restPop.min + ' 分鐘囉，讓眼睛休息一下吧！');
+      Sound.select();
+    }
+  }
+  function minutesOn(day) { return Math.round((playTime.days[day] || 0) / 60000); }
+  function limitItem() {
+    return {
+      label: '每天遊戲時間', value: function () { var l = settings.limit || 0; return l ? l + ' 分鐘' : '不限制'; },
+      change: function (d) {
+        var i = LIMITS.indexOf(settings.limit || 0);
+        settings.limit = LIMITS[(i + d + LIMITS.length) % LIMITS.length];
+        S.restNext = 0; saveSettings();
+      },
+    };
+  }
+  function drawRestPop(c) {
+    var t = theme(), p = S.restPop, tm = now(), k = ease.outCubic(prog(p.t0, 400)), sk = ease.outBack(prog(p.t0, 600, 100));
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,' + (0.75 * k) + ')'; c.fillRect(0, 0, W, H);
+    c.globalAlpha = k;
+    var cx = W / 2;
+    // A sleepy moon.
+    c.save(); c.translate(cx, 760); c.scale(sk, sk); c.rotate(Math.sin(tm / 900) * 0.08);
+    c.beginPath(); c.arc(0, 0, 260, 0, 6.29); c.clip();
+    c.beginPath(); c.arc(0, 0, 260, 0, 6.29); c.moveTo(340, -70); c.arc(110, -70, 230, 0, 6.29);
+    c.fillStyle = '#ffe28a'; c.fill('evenodd');
+    c.restore();
+    for (var i = 0; i < 3; i++) {
+      var zt = (tm / 1400 + i / 3) % 1;
+      c.save(); c.globalAlpha = k * (1 - zt);
+      ZH.draw(c, 'Z', cx + 240 + zt * 160 + i * 20, 560 - zt * 260, 80 + i * 20, '#ffffff', { weight: 'bold' });
+      c.restore();
+    }
+    ZH.draw(c, '今天玩了 ' + p.min + ' 分鐘囉', cx, 1230, 130, t.accent, { weight: '900', serif: true, align: 'center' });
+    ZH.draw(c, '讓眼睛休息一下，明天再來玩吧！', cx, 1440, 80, '#ffffff', { weight: 'bold', align: 'center' });
+    ZH.draw(c, okWord('按 OK 知道了'), cx, 1760 + Math.sin(tm / 260) * 8, 70, t.accent, { weight: 'bold', align: 'center' });
+    c.restore();
+  }
+
+  // ---------------------------------------------------------- records page
+  function openRecords() {
+    Sound.select();
+    transition(function () { clearPlay(); S.screen = 'records'; S.tsT0 = now(); });
+  }
+  function recordsKey(k) { if (k === 'back' || k === 'ok') { Sound.back(); toMenu(); } }
+  var WEEKDAYS = '日一二三四五六';
+  function drawRecords(c) {
+    var t = theme(), tot = recTotals(), L = 190, R = 2060, k0 = ease.outCubic(prog(S.tsT0, 500));
+    drawTsTitle(c, '我的成績', '');
+    // ---- Left: games.
+    var y = 540;
+    var head = stk.bestKyu < 99 ? '你已經可以贏 ' + stk.bestKyu + ' 級的電腦了！' : tot.games ? '還沒贏過電腦，加油！' : '還沒跟電腦下過棋喔';
+    ZH.draw(c, head, L, y, 76, t.accent, { weight: 'bold' });
+    var goal = stk.bestKyu < 99 ? (stk.bestKyu > Go.MIN_KYU ? '下一個目標：贏 ' + (stk.bestKyu - 1) + ' 級的電腦' : '你是最厲害的了！') : '下一個目標：贏 30 級的電腦';
+    ZH.draw(c, goal, L, y + 120, 60, t.text, { weight: '500' });
+    var tiles = [['下了', tot.games + rec.pvp, '盤'], ['贏電腦', tot.wins, '盤'], ['跟家人', rec.pvp, '盤'], ['每日一題', dailyStreak(), '天']];
+    tiles.forEach(function (tl, i) {
+      var x = L + i * 440, ty = 790;
+      c.save(); c.globalAlpha *= k0;
+      rrect(c, x, ty, 400, 250, 40); c.fillStyle = t.panel; c.fill();
+      ZH.draw(c, tl[0], x + 200, ty + 70, 54, t.sub, { weight: '500', align: 'center' });
+      var nw = ZH.measure(c, String(tl[1]), 110, { weight: 'bold' }), uw = ZH.measure(c, tl[2], 52, { weight: '500' });
+      var sx = x + 200 - (nw + 20 + uw) / 2;
+      ZH.draw(c, String(tl[1]), sx, ty + 170, 110, t.text, { weight: 'bold' });
+      ZH.draw(c, tl[2], sx + nw + 20, ty + 185, 52, t.sub, { weight: '500' });
+      c.restore();
+    });
+    ZH.draw(c, '跟每個級數的電腦下過的棋', L, 1150, 60, t.sub, { weight: '500' });
+    var ks = Object.keys(rec.kyu).map(Number).sort(function (a, b) { return b - a; });
+    if (!ks.length) ZH.draw(c, '下完一盤，這裡就會有紀錄', L, 1280, 60, hexToRgba(t.sub, 0.8), { weight: '500' });
+    if (ks.length > 6) {
+      // Keep the strongest ones played (closest to the current level).
+      ks = ks.slice(ks.length - 6);
+    }
+    ks.forEach(function (kk, i) {
+      var row = rec.kyu[kk], ry = 1260 + i * 130;
+      c.save(); c.globalAlpha *= ease.outCubic(prog(S.tsT0, 420, 100 + i * 50));
+      rrect(c, L, ry - 55, 1700, 110, 30); c.fillStyle = i % 2 ? t.panel : hexToRgba(t.sub, 0.08); c.fill();
+      ZH.draw(c, kk + ' 級', L + 40, ry, 60, t.text, { weight: 'bold' });
+      ZH.draw(c, '下了 ' + row[0] + ' 盤', L + 330, ry, 56, t.sub, { weight: '500' });
+      ZH.draw(c, '贏了 ' + row[1] + ' 盤', L + 700, ry, 56, row[1] ? t.accent : t.sub, { weight: 'bold' });
+      drawBar(c, L + 1100, ry - 18, 540, 36, row[0] ? row[1] / row[0] : 0);
+      c.restore();
+    });
+
+    // ---- Right: learning report (for grown-ups).
+    c.save();
+    rrect(c, R - 70, 450, W - R - 120, 1620, 54); c.fillStyle = hexToRgba(t.panel, 0.7); c.fill();
+    c.restore();
+    var rx = R, ry0 = 560, rw = W - R - 260;
+    ZH.draw(c, '學習報告', rx, ry0, 84, t.text, { weight: 'bold', serif: true });
+    ZH.draw(c, '給爸爸媽媽看', rx + ZH.measure(c, '學習報告', 84, { weight: 'bold', serif: true }) + 50, ry0 + 10, 50, t.sub, { weight: '500' });
+    CATS.forEach(function (cat, ci) {
+      var lv = catLevels(ci), n = solvedIn(lv), yy = ry0 + 150 + ci * 120;
+      ZH.draw(c, cat.title, rx, yy, 58, t.text, { weight: 'bold' });
+      drawBar(c, rx + 520, yy - 18, rw - 860, 36, lv.length ? n / lv.length : 0);
+      ZH.draw(c, n + ' / ' + lv.length, rx + rw - 300, yy, 54, t.sub, { weight: '500' });
+    });
+    // Chapters with the most wrong tries.
+    var fails = tsProgress.fail || {}, byChap = [];
+    CATS.forEach(function (cat) {
+      cat.chapters.forEach(function (chap) {
+        var f = 0;
+        chap.levels.forEach(function (l) { f += fails[l.id] || 0; });
+        if (f) byChap.push({ title: chap.title, f: f });
+      });
+    });
+    byChap.sort(function (a, b) { return b.f - a.f; });
+    var fy = ry0 + 620;
+    ZH.draw(c, '比較常答錯的', rx, fy, 58, t.sub, { weight: '500' });
+    ZH.draw(c, byChap.length ? byChap.slice(0, 3).map(function (x) { return x.title; }).join('、') : '還沒有', rx, fy + 100, 62, t.text, { weight: 'bold' });
+    // Minutes per day, last 7 days.
+    var cy = ry0 + 840;
+    var total7 = 0, mins = [];
+    for (var d = 6; d >= 0; d--) { var m = minutesOn(dayOffset(-d)); mins.push(m); total7 += m; }
+    ZH.draw(c, '最近 7 天，每天玩了幾分鐘', rx, cy, 58, t.sub, { weight: '500' });
+    var maxM = Math.max(30, Math.max.apply(null, mins)), bw = 130, gap = (rw - 7 * bw) / 6, base = cy + 440;
+    mins.forEach(function (m, i) {
+      var bx = rx + i * (bw + gap), bh = 300 * Math.min(1, m / maxM) * k0, dd = new Date(); dd.setDate(dd.getDate() - (6 - i));
+      c.save();
+      rrect(c, bx, base - 300, bw, 300, 24); c.fillStyle = hexToRgba(t.sub, 0.12); c.fill();
+      if (bh > 4) { rrect(c, bx, base - bh, bw, bh, 24); c.fillStyle = i === 6 ? t.accent : hexToRgba(t.accent, 0.6); c.fill(); }
+      c.restore();
+      ZH.draw(c, String(m), bx + bw / 2, base - Math.max(bh, 0) - 44, 46, t.text, { weight: 'bold', align: 'center' });
+      ZH.draw(c, i === 6 ? '今天' : WEEKDAYS.charAt(dd.getDay()), bx + bw / 2, base + 70, 48, t.sub, { weight: '500', align: 'center' });
+    });
+    var lim = settings.limit || 0;
+    ZH.draw(c, '每天遊戲時間：' + (lim ? lim + ' 分鐘' : '不限制') + '（在「設定」裡改）', rx, base + 175, 50, t.sub, { weight: '500' });
+    drawKeyGuide(c, 210, 2040, [['返回', '回到主畫面']]);
   }
 
   // ---------------------------------------------------------- transition
@@ -1685,7 +2456,7 @@
       var sk = prog(S.shake, 320), shakeX = sk < 1 ? Math.sin(sk * 40) * 26 * (1 - sk) : 0;
       var cx2 = S.cursorX + shakeX, cy2 = S.cursorY;
       var legal = b.isLegal(S.cursor), my = humansTurn();
-      if (my && legal && cm === 2) drawStone(c, game.human, cx2, cy2, r, 0.42 + 0.1 * Math.sin(tm / 300), 0);
+      if (my && legal && cm === 2) drawStone(c, game.pvp ? b.toMove : game.human, cx2, cy2, r, 0.42 + 0.1 * Math.sin(tm / 300), 0);
       var col = sk < 1 ? '#ff3b30' : t.cursor, pulse = 0.5 + 0.5 * Math.sin(tm / 230);
       var h = g.cell * (0.56 + 0.05 * pulse), arm = g.cell * 0.24;
       c.save();
@@ -1699,7 +2470,31 @@
       c.restore();
     }
 
+    if (!S.result) hit(g.x, g.y, g.S, g.S, function (p, type) { boardTap(p, type, g); }, function (p) { boardHover(p, g); });
     if (!(S.overlay && S.overlay.side)) { if (game.ts && game.ts.kind !== 'mission') drawTsPanel(c); else drawPanel(c); }
+  }
+  function pointAt(g, p) {
+    var n = g.n, col = Math.round((p.x - g.x - g.m) / g.cell), row = Math.round((p.y - g.y - g.m) / g.cell);
+    if (col < 0 || row < 0 || col >= n || row >= n) return -1;
+    var dx = p.x - g.px(row * n + col), dy = p.y - g.py(row * n + col);
+    return dx * dx + dy * dy < g.cell * g.cell * 0.49 ? row * n + col : -1;
+  }
+  function boardHover(p, g) {
+    if (!cursorMode()) return;
+    var pt = pointAt(g, p);
+    if (pt >= 0 && pt !== S.cursor) S.cursor = pt;
+  }
+  /** 點兩下 (default): the first tap or click shows the stone, a second one on it plays. 點一下: plays at once. */
+  function boardTap(p, type, g) {
+    var ts = S.game.ts;
+    if (ts && ts.kind === 'lesson' && !lessonAsking()) { onKey('ok'); return; }
+    var cm = cursorMode();
+    if (!cm) return;
+    var pt = pointAt(g, p);
+    if (pt < 0) return;
+    if (settings.tapMode === 'one' || cm === 1 || (S.cursor === pt && S.armed === pt)) { S.cursor = pt; S.armed = -1; onKey('ok'); return; }
+    S.cursor = pt; S.armed = pt; Sound.tick();
+    if (!S.tapTip) { S.tapTip = true; toast('再點一次，就下在這裡'); }
   }
 
   /** 0: no cursor, 1: cursor only (pick a point), 2: cursor with a ghost stone. */
@@ -1720,7 +2515,7 @@
 
   function drawPanel(c) {
     var t = theme(), game = S.game, b = game.board, tm = now(), X = PANEL_X + 10;
-    ZH.draw(c, game.ts ? '小對局任務　' + lvName('mission', game.ts.lv) + '　電腦 ' + difficulty().label : game.size + ' 路　電腦 ' + difficulty().label, X, 215, 64, t.sub, { weight: '500' });
+    ZH.draw(c, game.ts ? '小對局任務　' + lvName('mission', game.ts.lv) + '　電腦 ' + difficulty().label : game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + difficulty().label), X, 215, 64, t.sub, { weight: '500' });
 
     [BLACK, WHITE].forEach(function (color) {
       var rc = cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
@@ -1738,7 +2533,7 @@
       var iconS = popK < 1 ? 1 + 0.25 * Math.sin(Math.PI * popK) : 1;
       drawStone(c, color, rc.x + 160, rc.y + rc.h / 2, 86 * iconS, 1, 0);
       var nw = ZH.draw(c, color === BLACK ? '黑棋' : '白棋', rc.x + 300, rc.y + 100, 100, t.text, { weight: 'bold' });
-      ZH.draw(c, human ? '你' : '電腦', rc.x + 300 + nw + 70, rc.y + 100, 100, human ? t.accent : t.text, { weight: 'bold' });
+      if (!game.pvp) ZH.draw(c, human ? '你' : '電腦', rc.x + 300 + nw + 70, rc.y + 100, 100, human ? t.accent : t.text, { weight: 'bold' });
       var caps = color === BLACK ? b.capB : b.capW;
       ZH.draw(c, '吃掉 ' + caps + ' 顆', rc.x + 300, rc.y + 210, 66, t.sub, { weight: '500' });
       if (active) {
@@ -1748,6 +2543,7 @@
 
     // Status line.
     var status = S.result ? '下完了'
+      : game.pvp ? (S.thinking ? '正在計算' : '輪到' + (b.toMove === BLACK ? '黑棋' : '白棋'))
       : S.thinking && b.toMove === game.human ? '正在計算'
         : S.thinking ? '電腦在想'
           : b.toMove === game.human ? '輪到你了' : '';
@@ -1784,8 +2580,10 @@
     drawKeyGuide(c, X, 1930, [['arrows', '移動'], ['OK', '下棋'], ['返回', '選單']]);
   }
 
+  var GUIDE_KEYS = { OK: 'ok', '返回': 'back' };
   function drawKeyGuide(c, x, y, pairs) {
     var t = theme(), F = 60;
+    if (S.pointer) { drawGuideButtons(c, x, y, pairs); return; }
     pairs.forEach(function (pr) {
       var label = pr[0], kw;
       c.font = font(50, 'bold');
@@ -1805,7 +2603,29 @@
         ZH.draw(c, label, x + 32, y + 2, 50, t.text, { weight: 'bold' });
       }
       var lw = ZH.draw(c, pr[1], x + kw + 26, y + 2, F, t.sub, { weight: '500' });
+      if (GUIDE_KEYS[label]) guideHit(x, y - 58, kw + 26 + lw, 116, GUIDE_KEYS[label]);
       x += kw + 26 + lw + 70;
+    });
+  }
+  function guideHit(x, y, w, h, key) { hit(x - 20, y - 30, w + 40, h + 60, function () { onKey(key); }); }
+  /** With a mouse or a finger the key guide becomes real buttons. */
+  function drawGuideButtons(c, x, y, pairs) {
+    var t = theme(), F = 64, bh = 150;
+    pairs.forEach(function (pr) {
+      var keys = GUIDE_KEYS[pr[0]] ? [[pr[1], GUIDE_KEYS[pr[0]]]] : pr[2] === 'lr' ? [['◀', 'left'], ['▶', 'right']] : [];
+      keys.forEach(function (kk) {
+        var primary = kk[1] === 'ok', label = kk[0], tw = /^[◀▶]$/.test(label) ? F : ZH.measure(c, label, F, { weight: 'bold' });
+        var bw = Math.max(tw + 120, 260);
+        c.save();
+        rrect(c, x, y - bh / 2, bw, bh, bh / 2);
+        c.fillStyle = primary ? t.accent : t.panelHi; c.fill();
+        if (!primary) { c.lineWidth = 5; c.strokeStyle = hexToRgba(t.accent, 0.7); c.stroke(); }
+        if (/^[◀▶]$/.test(label)) { c.fillStyle = t.text; drawTriangle(c, x + bw / 2, y, 30, label === '▶' ? 1 : -1); }
+        else ZH.draw(c, label, x + bw / 2, y + 2, F, primary ? t.bg[1] : t.text, { weight: 'bold', align: 'center' });
+        c.restore();
+        guideHit(x, y - bh / 2, bw, bh, kk[1]);
+        x += bw + 50;
+      });
     });
   }
 
@@ -1830,12 +2650,19 @@
     c.save();
     c.globalAlpha = intro;
     var main = menuPage === 'main';
-    ZH.draw(c, main ? '圍棋' : '開始下棋', 190, 300 - (1 - intro) * 60, main ? 230 : 180, t.text, { weight: '900', serif: true });
-    ZH.draw(c, main ? '拿遙控器，跟電腦下圍棋' : '選好設定，就可以開始了', 210, 500, 70, t.sub, { weight: '500' });
-    c.fillStyle = t.accent; c.fillRect(214, 580, 300 * intro, 9);
+    if (main) {
+      ZH.draw(c, '圍棋', 190, 230 - (1 - intro) * 60, 180, t.text, { weight: '900', serif: true });
+      var how = S.pointer === 'touch' || (HAS_TOUCH && S.pointer !== 'mouse') ? '用手指點一點，一起來下圍棋' : S.pointer === 'mouse' || IS_WEB ? '用滑鼠或鍵盤，一起來下圍棋' : '拿遙控器，一起來下圍棋';
+      ZH.draw(c, how, 210, 400, 64, t.sub, { weight: '500' });
+      c.fillStyle = t.accent; c.fillRect(214, 470, 300 * intro, 9);
+    } else {
+      ZH.draw(c, '開始下棋', 190, 300 - (1 - intro) * 60, 180, t.text, { weight: '900', serif: true });
+      ZH.draw(c, '選好設定，就可以開始了', 210, 500, 70, t.sub, { weight: '500' });
+      c.fillStyle = t.accent; c.fillRect(214, 580, 300 * intro, 9);
+    }
     c.restore();
     if (main) {
-      mainMenu.draw(c, 200, 720, 1640, 300, 50, { fontSize: 110 });
+      mainMenu.draw(c, 200, 560, 1640, 210, 22, { fontSize: 92 });
     } else {
       // Items share the space between the title and the key guide.
       var mgap = 18, mtop = 650, mh = Math.min(170, Math.floor((1950 - mtop) / mainMenu.items.length) - mgap);
@@ -1872,11 +2699,14 @@
     c.save(); c.globalAlpha = tk;
     ZH.draw(c, '圍棋', cx, cy + 420 - (1 - tk) * 50, 240, t.text, { weight: '900', serif: true, align: 'center' });
     c.restore();
-    if (tm > 2100 && !S.fade) transition(function () { S.screen = 'menu'; menuT0 = now(); buildMainMenu('main'); });
+    if (tm > 2100 && !S.fade) transition(function () { S.screen = 'menu'; menuT0 = now(); buildMainMenu('main'); firstRunAsk(); });
   }
 
   function drawOverlay(c) {
     var t = theme(), l = S.overlay, k = ease.outCubic(prog(l.t0, 350));
+    HITS = [];
+    if (l.kind === 'backup') { drawBackup(c, l, k); return; }
+    if (l.kind === 'tapmode') { drawTapMode(c, l, k); return; }
     if (l.kind === 'tsWin' || l.kind === 'tsFail') { drawTsResult(c, l, k); return; }
     if (l.kind === 'result') {
       // Result card replaces the side panel.
@@ -1908,16 +2738,17 @@
     // Dim the screen and show a centred card.
     c.save();
     c.fillStyle = 'rgba(0,0,0,' + (0.55 * k) + ')'; c.fillRect(0, 0, W, H);
-    var n = l.items.length, itemH = 150, gap = 18;
-    var cw2 = l.kind === 'rules' ? 2100 : l.kind === 'av' ? 1700 : 1500, chh = 300 + n * (itemH + gap), cx = (W - cw2) / 2, cy = (H - chh) / 2 + (1 - k) * 120;
+    var n = l.items.length, itemH = 150, gap = 18, lines = l.lines || [], lh = lines.length ? lines.length * 110 + 50 : 0;
+    var cw2 = l.kind === 'rules' ? 2100 : l.kind === 'av' ? 1700 : lines.length ? 2500 : 1500, chh = 300 + lh + n * (itemH + gap), cx = (W - cw2) / 2, cy = (H - chh) / 2 + (1 - k) * 120;
     c.globalAlpha = k;
     c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 80;
     rrect(c, cx, cy, cw2, chh, 64); c.fillStyle = t.bg[0]; c.fill();
     c.shadowBlur = 0; c.lineWidth = 6; c.strokeStyle = hexToRgba(t.accent, 0.5); c.stroke();
-    ZH.draw(c, l.kind === 'exit' ? '要離開遊戲嗎？' : l.kind === 'rules' ? '規則設定' : l.kind === 'av' ? '畫面和聲音' : '選單', W / 2, cy + 150, 100, t.text, { weight: 'bold', serif: true, align: 'center' });
+    ZH.draw(c, l.title || (l.kind === 'exit' ? '要離開遊戲嗎？' : l.kind === 'rules' ? '規則設定' : l.kind === 'av' ? '設定' : '選單'), W / 2, cy + 150, 100, t.text, { weight: 'bold', serif: true, align: 'center' });
+    lines.forEach(function (ln, i) { ZH.draw(c, ln, W / 2, cy + 290 + i * 110, 62, i === 0 && l.firstAccent ? t.accent : t.sub, { weight: i === 0 && l.firstAccent ? 'bold' : '500', align: 'center' }); });
     c.restore();
     c.save(); c.globalAlpha = k;
-    l.draw(c, cx + 100, cy + 250, cw2 - 200, itemH, gap, { center: l.kind !== 'rules' && !l.items.some(function (i) { return i.value; }), fontSize: 68 });
+    l.draw(c, cx + 100, cy + 250 + lh, cw2 - 200, itemH, gap, { center: l.kind !== 'rules' && !l.items.some(function (i) { return i.value; }), fontSize: 68 });
     c.restore();
   }
 
@@ -1927,6 +2758,7 @@
     requestAnimationFrame(frame);
     var tm = now(), dt = Math.min(0.1, (tm - lastFrame) / 1000);
     lastFrame = tm;
+    trackTime(tm);
     resize();
     ensureSprites();
     ensureBackground();
@@ -1935,13 +2767,19 @@
     ctx.setTransform(scale, 0, 0, scale, offX, offY);
     updateParticles(dt);
     drawParticles(ctx);
+    HITS = [];
     if (S.screen === 'splash') drawSplash(ctx);
     else if (S.screen === 'menu') drawMenu(ctx);
     else if (S.screen === 'game') drawGame(ctx);
+    else if (S.screen === 'review') drawReview(ctx);
+    else if (S.screen === 'stickers') drawStickers(ctx);
+    else if (S.screen === 'records') drawRecords(ctx);
     else if (S.screen === 'tsCats') drawCats(ctx);
     else if (S.screen === 'tsChapters') drawChapters(ctx);
     else if (S.screen === 'tsLevels') drawLevels(ctx);
     if (S.overlay) drawOverlay(ctx);
+    if (stickerShowing()) drawStickerPop(ctx);
+    else if (S.restPop) drawRestPop(ctx);
 
     if (S.fade) {
       var k = (tm - S.fade.t0) / S.fade.dur;
@@ -1953,6 +2791,7 @@
         ctx.fillStyle = 'rgba(0,0,0,' + a + ')'; ctx.fillRect(0, 0, cw, ch);
       }
     }
+    if (portraitPhone()) drawRotate(ctx);
     maybeApplyUpdate();
   }
 
@@ -1973,10 +2812,15 @@
     Sound.unlock();
     if (S.fade) return;
     if (S.screen === 'splash') { if (k === 'ok') { S.splashT0 -= 5000; } return; }
+    if (stickerShowing()) { if (k === 'ok' || k === 'back') { Sound.select(); nextSticker(250); } return; }
+    if (S.screen === 'review') { reviewKey(k); return; }
+    if (S.restPop) { if ((k === 'ok' || k === 'back') && now() - S.restPop.t0 > 800) { Sound.select(); S.restPop = null; S.restNext = now() + 10 * 60000; } return; }
+    if (S.screen === 'stickers') { stickersKey(k); return; }
+    if (S.screen === 'records') { recordsKey(k); return; }
     if (S.overlay) {
       if (k === 'back') {
         if (S.overlay.kind === 'result') toMenu();
-        else if (S.overlay.kind === 'tsWin' || S.overlay.kind === 'tsFail') openLevels(S.game.ts.cat, S.game.ts.ch, S.game.ts.lv);
+        else if (S.overlay.kind === 'tsWin' || S.overlay.kind === 'tsFail') tsBack();
         else { S.overlay = null; Sound.back(); }
         return;
       }
@@ -1985,7 +2829,7 @@
     }
     if (S.screen === 'menu') {
       if (k === 'back') {
-        if (menuPage === 'play') { Sound.back(); buildMainMenu('main'); } else { S.overlay = exitList(); Sound.back(); }
+        if (menuPage === 'play') { Sound.back(); buildMainMenu('main'); } else if (!IS_WEB) { S.overlay = exitList(); Sound.back(); }
         return;
       }
       mainMenu.key(k);
@@ -2011,11 +2855,318 @@
 
   var KEYMAP = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 23: 'ok', 66: 'ok', 32: 'ok', 27: 'back', 8: 'back', 4: 'back', 82: 'menu', 93: 'menu' };
   window.addEventListener('keydown', function (e) {
+    if (IS_WEB && e.keyCode === 70 && !e.ctrlKey && !e.metaKey) { toggleFullscreen(); return; }
     var k = KEYMAP[e.keyCode];
     if (!k) return;
+    S.pointer = null; mouseMoves = 0;
     e.preventDefault();
     onKey(k);
   });
+
+  // ------------------------------------------------------- mouse / touch
+  // Everything tappable registers a rectangle (in 4K logical coordinates) while
+  // it is drawn; an overlay clears the rectangles of the screen under it.
+  // S.pointer is 'mouse' or 'touch' after a click or tap, null after a key press:
+  // the key guide then shows buttons instead of remote keys.
+  var HITS = [], mouseMoves = 0, downAt = null;
+  function hit(x, y, w, h, tap, hover) { HITS.push({ x: x, y: y, w: w, h: h, tap: tap, hover: hover }); }
+  function findHit(p) {
+    for (var i = HITS.length - 1; i >= 0; i--) {
+      var h = HITS[i];
+      if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return h;
+    }
+    return null;
+  }
+  function toLogical(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * dpr - offX) / scale, y: ((e.clientY - r.top) * dpr - offY) / scale };
+  }
+  function tapAt(p, type) {
+    S.lastInput = now();
+    Sound.unlock(); Speech.unlock();
+    if (portraitPhone() || S.fade) return;
+    if (S.screen === 'splash' || stickerShowing() || S.restPop) { onKey('ok'); return; }
+    var h = findHit(p);
+    if (h && h.tap) h.tap(p, type);
+  }
+  function setupPointer() {
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      downAt = { x: e.clientX, y: e.clientY };
+    });
+    canvas.addEventListener('pointerup', function (e) {
+      if (!downAt) return;
+      var far = Math.abs(e.clientX - downAt.x) + Math.abs(e.clientY - downAt.y) > 24;
+      downAt = null;
+      if (far) return;
+      S.pointer = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+      tapAt(toLogical(e), S.pointer);
+    });
+    canvas.addEventListener('pointercancel', function () { downAt = null; });
+    canvas.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      if (!S.pointer && ++mouseMoves < 4) return;
+      if (!S.pointer) S.pointer = 'mouse';
+      if (S.pointer !== 'mouse') return;
+      var p = toLogical(e), h = findHit(p);
+      canvas.style.cursor = h ? 'pointer' : 'default';
+      if (h && h.hover && !S.fade && !stickerShowing() && !S.restPop) h.hover(p);
+    });
+    // No scrolling, zooming or long-press menu on phones and tablets.
+    ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (ev) {
+      canvas.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+    });
+  }
+
+  // A phone held upright would make the 16:9 board tiny: ask to turn it.
+  function portraitPhone() { return IS_WEB && window.innerHeight > window.innerWidth && window.innerWidth < 700; }
+  function drawRotate(c) {
+    var t = theme(), k = cw / 1000, hh = ch / k, tm = now(), cy = hh * 0.38;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.fillStyle = t.bg[1]; c.fillRect(0, 0, 1000, hh);
+    var ph = (tm % 2600) / 2600, a = -Math.PI / 2 * ease.inOutCubic(clamp((ph - 0.25) * 3, 0, 1));
+    c.save(); c.translate(500, cy); c.rotate(a);
+    rrect(c, -110, -200, 220, 400, 40); c.lineWidth = 14; c.strokeStyle = t.accent; c.stroke();
+    c.fillStyle = t.accent; c.beginPath(); c.arc(0, 160, 14, 0, 6.28); c.fill();
+    c.restore();
+    ZH.draw(c, '把手機轉橫的', 500, cy + 340, 80, t.text, { weight: 'bold', align: 'center' });
+    ZH.draw(c, '這樣棋盤才會大大的', 500, cy + 460, 54, t.sub, { weight: '500', align: 'center' });
+  }
+
+  function toggleFullscreen() {
+    var d = document, el = d.documentElement;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+    } catch (e) { /* not supported (iPhone) */ }
+  }
+
+  // iPhone / iPad in Safari: Safari may clear a site's data after 7 days
+  // without a visit, unless the page is on the home screen. Remind every 3 days.
+  function maybeAskInstall() {
+    if (!IS_WEB || !IS_IOS || navigator.standalone || S.overlay) return;
+    if (Date.now() - load('weiqi.installAsk', 0) < 3 * 864e5) return;
+    store('weiqi.installAsk', Date.now());
+    var l = new List([{ label: '知道了', primary: true, ok: function () { S.overlay = null; } }]);
+    l.kind = 'install'; l.title = '把圍棋放到主畫面';
+    l.lines = ['按 Safari 的「分享」按鈕，再選「加入主畫面」', '以後從主畫面打開圍棋，進度才不會不見', '不加也可以玩，可是太久沒玩，進度可能會被清掉'];
+    S.overlay = l;
+  }
+
+  function setupWeb() {
+    setupPointer();
+    if (!IS_WEB) return;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      var had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').catch(function () { /* offline play unavailable */ });
+      // A new version was installed in the background: reload while idle on the main menu.
+      navigator.serviceWorker.addEventListener('controllerchange', function () { if (had) S.pendingUpdate = true; });
+    }
+  }
+
+  // ------------------------------------------------ 下棋方式（點一下／點兩下）
+  // Asked the first time the web version opens; can be changed in 設定.
+  function firstRunAsk() {
+    if ((IS_WEB || HAS_TOUCH) && !settings.tapMode && !S.overlay) S.overlay = tapModeList(true);
+    else maybeAskInstall();
+  }
+  function tapModeList(first) {
+    function choose(m) {
+      return function () {
+        settings.tapMode = m; saveSettings();
+        S.overlay = first ? null : avList();
+        toast(m === 'one' ? '好了！點一下就會下棋' : '好了！點兩下才會下棋');
+        if (first) maybeAskInstall();
+      };
+    }
+    var l = new List([{ label: '點兩下', ok: choose('two') }, { label: '點一下', ok: choose('one') }], settings.tapMode === 'one' ? 1 : 0);
+    l.kind = 'tapmode';
+    var base = l.key;
+    l.key = function (k) { base.call(this, k === 'left' ? 'up' : k === 'right' ? 'down' : k); };
+    return l;
+  }
+  function tapItem() {
+    return {
+      label: '下棋方式', value: function () { return settings.tapMode === 'one' ? '點一下' : '點兩下'; },
+      change: function () { settings.tapMode = settings.tapMode === 'one' ? 'two' : 'one'; saveSettings(); },
+    };
+  }
+  function drawTapMode(c, l, k) {
+    var t = theme(), tm = now(), cw2 = 2800, chh = 1640, cx = (W - cw2) / 2, cy = (H - chh) / 2 + (1 - k) * 120;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,' + (0.6 * k) + ')'; c.fillRect(0, 0, W, H);
+    c.globalAlpha = k;
+    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 80;
+    rrect(c, cx, cy, cw2, chh, 64); c.fillStyle = t.bg[0]; c.fill();
+    c.shadowBlur = 0; c.lineWidth = 6; c.strokeStyle = hexToRgba(t.accent, 0.5); c.stroke();
+    ZH.draw(c, '下棋的時候，要怎麼點？', W / 2, cy + 160, 104, t.text, { weight: 'bold', serif: true, align: 'center' });
+    ZH.draw(c, '選一個你喜歡的，以後也可以在「設定」裡改', W / 2, cy + 300, 58, t.sub, { weight: '500', align: 'center' });
+    var ow = 1220, oh = 1100, gap = 150, oy = cy + 420;
+    [0, 1].forEach(function (i) {
+      var ox = W / 2 - ow - gap / 2 + i * (ow + gap), on = l.index === i, two = i === 0;
+      hit(ox, oy, ow, oh, function () { l.index = i; Sound.select(); l.items[i].ok(); },
+        function () { if (l.index !== i) { l.index = i; Sound.tick(0, 0.04); } });
+      c.save();
+      if (on && t.glow) { c.shadowColor = t.accent; c.shadowBlur = 40; }
+      rrect(c, ox, oy, ow, oh, 56); c.fillStyle = on ? t.panelHi : t.panel; c.fill();
+      c.shadowBlur = 0;
+      if (on) { c.lineWidth = 9; c.strokeStyle = hexToRgba(t.accent, 0.65 + 0.35 * Math.sin(tm / 260)); c.stroke(); }
+      // A little board: the animation shows when the stone is really played.
+      var bs = 520, bx = ox + (ow - bs) / 2, by = oy + 70, cell = bs / 4;
+      rrect(c, bx, by, bs, bs, 30);
+      var gr = c.createLinearGradient(bx, by, bx + bs, by + bs);
+      gr.addColorStop(0, t.board[0]); gr.addColorStop(1, t.board[2]);
+      c.fillStyle = gr; c.fill();
+      c.strokeStyle = t.line; c.lineWidth = 5; c.beginPath();
+      for (var j = 1; j < 4; j++) {
+        c.moveTo(bx + cell * 0.5, by + j * cell); c.lineTo(bx + bs - cell * 0.5, by + j * cell);
+        c.moveTo(bx + j * cell, by + cell * 0.5); c.lineTo(bx + j * cell, by + bs - cell * 0.5);
+      }
+      c.stroke();
+      var ph = (tm % 2600) / 2600, sx = bx + bs / 2, sy = by + bs / 2, r = cell * 0.46;
+      var taps = two ? [0.22, 0.55] : [0.3];
+      taps.forEach(function (at) {
+        var d = ph - at;
+        if (d >= 0 && d < 0.25) {
+          c.save(); c.globalAlpha *= 1 - d / 0.25; c.strokeStyle = t.cursor; c.lineWidth = 10;
+          c.beginPath(); c.arc(sx, sy, r * (0.6 + d * 5), 0, 6.28); c.stroke(); c.restore();
+        }
+      });
+      var played = ph >= taps[taps.length - 1];
+      if (two && ph >= taps[0] && !played) drawStone(c, BLACK, sx, sy, r, 0.45, 0);
+      if (played) {
+        var dk = ease.outBack(clamp((ph - taps[taps.length - 1]) * 8, 0, 1));
+        drawStone(c, BLACK, sx, sy, r * dk, 1, 0);
+      }
+      ZH.draw(c, two ? '點兩下' : '點一下', ox + ow / 2, oy + 730, 100, on ? t.text : t.sub, { weight: '900', align: 'center' });
+      ZH.draw(c, two ? '第一下看位置，第二下才下' : '點一下，馬上就下好了', ox + ow / 2, oy + 870, 54, on ? t.text : t.sub, { weight: '500', align: 'center' });
+      ZH.draw(c, two ? '比較不會點錯' : '適合大一點的小朋友', ox + ow / 2, oy + 980, 52, t.accent, { weight: 'bold', align: 'center' });
+      c.restore();
+    });
+    c.restore();
+  }
+
+  // ------------------------------------------------------- 進度備份碼
+  // The progress is packed into a code (deflated JSON, base64url) inside a link
+  // to the web version. Scanning the QR code on another device opens the web
+  // version there, which asks before replacing its own progress.
+  var BACKUP_KEYS = { s: 'weiqi.settings', t: 'weiqi.tsumego', k: 'weiqi.stickers', r: 'weiqi.records', d: 'weiqi.daily' };
+  function packProgress() {
+    var o = { v: 1 };
+    Object.keys(BACKUP_KEYS).forEach(function (k) { var v = load(BACKUP_KEYS[k], null); if (v) o[k] = v; });
+    if (o.r && o.r.recent) { o.r = JSON.parse(JSON.stringify(o.r)); o.r.recent = o.r.recent.slice(-10); }
+    return JSON.stringify(o);
+  }
+  function b64url(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(str) {
+    str = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (str.length % 4) str += '=';
+    var s = atob(str), b = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    return b;
+  }
+  function streamBytes(bytes, stream) {
+    return new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+  }
+  function makeBackupCode() {
+    var raw = new TextEncoder().encode(packProgress());
+    if (!window.CompressionStream) return Promise.resolve('j' + b64url(raw));
+    return streamBytes(raw, new CompressionStream('deflate-raw')).then(function (z) { return 'z' + b64url(z); }, function () { return 'j' + b64url(raw); });
+  }
+  function readBackupCode(code) {
+    try {
+      code = String(code).trim();
+      var m = /#r=([\w-]+)/.exec(code);
+      if (m) code = m[1];
+      var kind = code.charAt(0), bytes = unb64url(code.slice(1));
+      var p = kind === 'z' && window.DecompressionStream ? streamBytes(bytes, new DecompressionStream('deflate-raw')) : kind === 'j' ? Promise.resolve(bytes) : Promise.reject(new Error('code'));
+      return p.then(function (b) { var o = JSON.parse(new TextDecoder().decode(b)); return o && o.v === 1 ? o : null; }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function progressSummary(o) {
+    var sk = o.k && o.k.got ? Object.keys(o.k.got).length : 0, so = o.t && o.t.solved ? Object.keys(o.t.solved).length : 0;
+    return '貼紙 ' + sk + ' 張・答對 ' + so + ' 題' + (o.d && o.d.streak ? '・每日一題連續 ' + o.d.streak + ' 天' : '');
+  }
+  function openBackup() {
+    var items = [];
+    if (IS_WEB && navigator.clipboard) items.push({ label: '複製備份碼', ok: copyBackup });
+    if (IS_WEB) items.push({ label: '貼上備份碼', ok: pasteBackup });
+    items.push({ label: '完成', primary: true, ok: function () { S.overlay = null; } });
+    var l = new List(items, items.length - 1);
+    l.kind = 'backup';
+    l.summary = progressSummary(JSON.parse(packProgress()));
+    S.overlay = l;
+    makeBackupCode().then(function (code) {
+      l.url = WEB_URL + '#r=' + code;
+      try { var q = qrcode(0, 'L'); q.addData(l.url); q.make(); l.qr = q; } catch (e) { l.qrError = true; }
+    }, function () { l.qrError = true; });
+  }
+  function copyBackup() {
+    var l = S.overlay;
+    if (!l || !l.url) return;
+    navigator.clipboard.writeText(l.url).then(function () { toast('複製好了！可以用訊息傳到別的裝置'); }, function () { toast('沒辦法複製，請改用 QR code'); });
+  }
+  function pasteBackup() {
+    var text = window.prompt('把備份碼（或備份連結）貼在這裡');
+    if (!text) return;
+    readBackupCode(text).then(function (o) { if (o) showRestore(o); else { Sound.illegal(); toast('這個備份碼不能用'); } });
+  }
+  function startRestore(code) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+    readBackupCode(code).then(function (o) { if (o) showRestore(o); else toast('這個備份碼不能用'); });
+  }
+  function showRestore(o) {
+    var l = new List([
+      { label: '用這份進度', primary: true, ok: function () { applyRestore(o); } },
+      { label: '取消', ok: function () { S.overlay = null; } },
+    ]);
+    l.kind = 'restore'; l.title = '要用這份進度嗎？'; l.firstAccent = true;
+    l.lines = [progressSummary(o), '這台裝置上原本的進度，會被換成這一份'];
+    S.overlay = l;
+  }
+  function applyRestore(o) {
+    Object.keys(BACKUP_KEYS).forEach(function (k) { if (o[k]) store(BACKUP_KEYS[k], o[k]); });
+    try { sessionStorage.setItem('weiqi.skipSplash', '1'); } catch (e) { /* ignore */ }
+    location.replace(location.pathname + location.search);
+  }
+  function drawBackup(c, l, k) {
+    var t = theme(), cx = 260, cy = 180 + (1 - k) * 120, cw2 = W - 520, chh = H - 360;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,' + (0.6 * k) + ')'; c.fillRect(0, 0, W, H);
+    c.globalAlpha = k;
+    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 80;
+    rrect(c, cx, cy, cw2, chh, 64); c.fillStyle = t.bg[0]; c.fill();
+    c.shadowBlur = 0; c.lineWidth = 6; c.strokeStyle = hexToRgba(t.accent, 0.5); c.stroke();
+    var qs = 1400, qx = cx + 120, qy = cy + (chh - qs) / 2;
+    rrect(c, qx, qy, qs, qs, 40); c.fillStyle = '#ffffff'; c.fill();
+    if (l.qr) {
+      var n = l.qr.getModuleCount(), m = (qs - 140) / n;
+      c.fillStyle = '#000000';
+      for (var r = 0; r < n; r++) for (var q = 0; q < n; q++) {
+        if (l.qr.isDark(r, q)) c.fillRect(qx + 70 + q * m, qy + 70 + r * m, m + 0.8, m + 0.8);
+      }
+    } else {
+      ZH.draw(c, l.qrError ? '請用「複製備份碼」' : '準備中', qx + qs / 2, qy + qs / 2, 64, '#555555', { weight: 'bold', align: 'center' });
+    }
+    var rx = qx + qs + 130, rw = cx + cw2 - 120 - rx, y = cy + 380;
+    ZH.draw(c, '進度備份碼', rx, cy + 190, 110, t.text, { weight: '900', serif: true });
+    var msg = IS_WEB ? '用另一台手機或平板的相機，掃左邊的圖案，就可以在那台裝置上接著玩。' : '用手機或平板的相機，掃左邊的圖案，就可以在手機、平板或電腦上，接著玩電視上的進度。';
+    wrapText(c, msg, rw, 62, { weight: '500' }).forEach(function (ln) { ZH.draw(c, ln, rx, y, 62, t.sub, { weight: '500' }); y += 120; });
+    y += 40;
+    wrapText(c, l.summary, rw, 62, { weight: 'bold' }).forEach(function (ln) { ZH.draw(c, ln, rx, y, 62, t.accent, { weight: 'bold' }); y += 110; });
+    c.restore();
+    var ih = 150, gap = 22, ly = cy + chh - 120 - l.items.length * (ih + gap) + gap;
+    c.save(); c.globalAlpha = k;
+    l.draw(c, rx, ly, rw, ih, gap, { center: true, fontSize: 66 });
+    c.restore();
+    drawToast(c, rx + rw / 2, ly - 110, 'center');
+  }
 
   // ------------------------------------------------------- hot update
   function maybeApplyUpdate() {
@@ -2025,14 +3176,14 @@
     S.pendingUpdate = false;
     try { sessionStorage.setItem('weiqi.skipSplash', '1'); } catch (e) { /* ignore */ }
     // The shell picks the newest bundle when it reloads the page.
-    if (Native && Native.reload) Native.reload(); else location.reload();
+    if (Native && Native.reload) Native.reload(); else location.replace(location.pathname);
   }
 
   // Called by the native shell.
   window.WeiqiApp = {
     onBack: function () { onKey('back'); return true; },
-    onPause: function () { Music.pause(); },
-    onResume: function () { Music.resume(); },
+    onPause: function () { S.paused = true; Music.pause(); Speech.stop(); },
+    onResume: function () { S.paused = false; timeTick.last = 0; Music.resume(); },
     onUpdateReady: function () { S.pendingUpdate = true; },
     isInGame: function () { return S.screen === 'game' && !S.result && !S.game.ts; },
   };
@@ -2041,13 +3192,15 @@
   function boot() {
     canvas = document.getElementById('c');
     ctx = canvas.getContext('2d');
+    setupWeb();
     resize();
     ensureSprites();
     resetParticles();
     restartDemo();
     var skip = false;
     try { skip = sessionStorage.getItem('weiqi.skipSplash') === '1'; sessionStorage.removeItem('weiqi.skipSplash'); } catch (e) { /* ignore */ }
-    if (skip || /nosplash/.test(location.search)) { S.screen = 'menu'; buildMainMenu(/page=play/.test(location.search) ? 'play' : 'main'); menuT0 = now(); }
+    if (/^#r=/.test(location.hash)) { skip = true; startRestore(location.hash.slice(3)); }
+    if (skip || /nosplash/.test(location.search)) { S.screen = 'menu'; buildMainMenu(/page=play/.test(location.search) ? 'play' : 'main'); menuT0 = now(); firstRunAsk(); }
     // Testing hooks (?demo=game shows a game in progress).
     var m = /demo=(\w+)/.exec(location.search);
     // ?ts=cats | chapters-C | levels-C-CH | puzzle-C-CH-L | win-C-CH-L | fail-C-CH-L (1-based), &all marks most levels solved.
@@ -2068,13 +3221,32 @@
     if (m) {
       var moves = [], b = new Go.Board(13), seq = [[9, 3], [3, 9], [9, 9], [3, 3], [9, 6], [6, 9], [2, 5], [4, 2], [10, 7], [7, 3], [3, 7], [5, 9], [8, 10], [10, 10], [6, 6], [2, 2], [10, 4], [5, 4], [4, 4], [3, 4]];
       seq.forEach(function (s) { var p = b.point(s[0], s[1]); if (b.play(p)) moves.push(p); });
-      enterGame({ size: 13, human: BLACK, kyu: 25, rules: DEFAULT_RULES, moves: moves });
+      enterGame({ size: 13, human: BLACK, kyu: 25, rules: DEFAULT_RULES, moves: moves, pvp: m[1] === 'pvp' });
+      if (m[1] === 'review') { S.result = { title: '黑棋贏了！', detail: '黑棋贏 5.5 目', est: null, won: true, reason: '' }; openReview(); }
       if (m[1] === 'rules') { S.screen = 'menu'; buildMainMenu('play'); S.overlay = rulesList(); }
       S.blackProb = 0.58; S.blackProbShown = 0.58;
       if (m[1] === 'menu') S.overlay = gameMenu();
       if (m[1] === 'result') {
         ai.score(S.game.board, 200).then(function (est) { endWith(true, '黑棋贏 ' + Math.abs(est.score) + ' 目', est, '下完了，系統自動算輸贏'); });
       }
+    }
+    checkStickers(true); // progress from before stickers existed, without pop-ups
+    var rcm = /rec=(\w+)/.exec(location.search);
+    if (rcm) {
+      rec.kyu = { 28: [3, 3], 27: [2, 2], 26: [4, 3], 25: [5, 2], 24: [2, 0] }; rec.pvp = 3; stk.bestKyu = 25;
+      for (var dd = 0; dd < 7; dd++) playTime.days[dayOffset(-dd)] = [24, 31, 12, 0, 45, 18, 27][dd] * 60000;
+      daily.last = dayOffset(-1); daily.streak = 4; daily.best = 4; daily.total = 6;
+      ALL_LEVELS.slice(0, 40).forEach(function (l, i) { tsProgress.solved[l.id] = 1; if (i % 7 === 3) tsProgress.fail[l.id] = 2; });
+      if (rcm[1] === 'page') { S.screen = 'records'; S.tsT0 = now(); }
+      if (rcm[1] === 'rest') S.restPop = { t0: now(), min: 30 };
+      if (rcm[1] === 'daily') openDaily();
+      buildMainMenu('main');
+    }
+    var stm = /stk=(\w+)/.exec(location.search);
+    if (stm) {
+      if (stm[1] === 'all') STICKERS.forEach(function (s, i) { if (i % 3) stk.got[s.id] = 1; });
+      if (stm[1] === 'page') { S.screen = 'stickers'; S.stkSel = 0; S.tsT0 = now(); }
+      if (stm[1] === 'pop') { S.stickerQueue = ['win1', 'pvp']; nextSticker(300); }
     }
     requestAnimationFrame(frame);
     // Tell the shell this bundle started fine (otherwise it rolls back).

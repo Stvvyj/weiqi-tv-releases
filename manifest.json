@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121311,
+  "version": 2026121312,
   "minShell": 2,
-  "path": "bundles/2026121311/",
+  "path": "bundles/2026121312/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "05953f4a205c04c8c9582272f915cd10313d1fa013eaae967abd97813cea1168",
+    "sha256": "01de5ff12108182cf48201e621c7858bfd6550112a0bb6228366756bd63465e7",
     "size": 24
    },
    {
@@ -41,8 +41,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "d747f383f29547eef17ab332c38977f050e8bca24ef61540bd82bcc4d4ca9a05",
-    "size": 168625
+    "sha256": "52edeadfe875640cd77234081b343c6414bcad7d26a3f72f9f5ff4367902854c",
+    "size": 168897
    },
    {
     "path": "js/audio.js",
@@ -96,7 +96,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "f890c05f16082366e178452a1440ce08320755b97d7f10fb7daee1bb79f66332",
+    "sha256": "f2370d9adc7edcde4308d706eeb7285944001fb98c23521cc653043e87f4f178",
     "size": 38
    }
   ]

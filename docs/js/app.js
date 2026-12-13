@@ -41,6 +41,8 @@
   // ------------------------------------------------------- native bridge
   var Native = window.WeiqiNative || null;
   var IS_WEB = !Native;
+  // Phones and tablets (the web version, or the APK installed on a phone).
+  var HAS_TOUCH = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
   var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   var WEB_URL = 'https://stvvyj.github.io/weiqi-tv-releases/';
   function nativeCall(name) {
@@ -748,7 +750,7 @@
     };
   }
   function avList() {
-    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB ? [tapItem()] : []).concat([limitItem(), { label: '進度備份碼', ok: openBackup }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
+    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB || HAS_TOUCH ? [tapItem()] : []).concat([limitItem(), { label: '進度備份碼', ok: openBackup }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
     l.kind = 'av';
     return l;
   }
@@ -2650,7 +2652,8 @@
     var main = menuPage === 'main';
     if (main) {
       ZH.draw(c, '圍棋', 190, 230 - (1 - intro) * 60, 180, t.text, { weight: '900', serif: true });
-      ZH.draw(c, !IS_WEB ? '拿遙控器，一起來下圍棋' : S.pointer === 'touch' ? '用手指點一點，一起來下圍棋' : '用滑鼠或鍵盤，一起來下圍棋', 210, 400, 64, t.sub, { weight: '500' });
+      var how = S.pointer === 'touch' || (HAS_TOUCH && S.pointer !== 'mouse') ? '用手指點一點，一起來下圍棋' : S.pointer === 'mouse' || IS_WEB ? '用滑鼠或鍵盤，一起來下圍棋' : '拿遙控器，一起來下圍棋';
+      ZH.draw(c, how, 210, 400, 64, t.sub, { weight: '500' });
       c.fillStyle = t.accent; c.fillRect(214, 470, 300 * intro, 9);
     } else {
       ZH.draw(c, '開始下棋', 190, 300 - (1 - intro) * 60, 180, t.text, { weight: '900', serif: true });
@@ -2966,7 +2969,7 @@
   // ------------------------------------------------ 下棋方式（點一下／點兩下）
   // Asked the first time the web version opens; can be changed in 設定.
   function firstRunAsk() {
-    if (IS_WEB && !settings.tapMode && !S.overlay) S.overlay = tapModeList(true);
+    if ((IS_WEB || HAS_TOUCH) && !settings.tapMode && !S.overlay) S.overlay = tapModeList(true);
     else maybeAskInstall();
   }
   function tapModeList(first) {
