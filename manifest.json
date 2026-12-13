@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121303,
+  "version": 2026121304,
   "minShell": 2,
-  "path": "bundles/2026121303/",
+  "path": "bundles/2026121304/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "e3c1feec08aefcbba4607aed961456b8d2652fa400d47a04f171f6bfbc05bff7",
+    "sha256": "c55f006feefdd13b3f19108093be26d8276578604593950682d8779f2692e48a",
     "size": 24
    },
    {
@@ -26,8 +26,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "9b3944f077edd6166161ef77375a6d8fa5db95b6ba1321030b94a52c33735190",
-    "size": 54113
+    "sha256": "e01f811485ca5a913a8e394ad54f71758508fa96ed3d688b848e32e5a22dd0c9",
+    "size": 54439
    },
    {
     "path": "js/audio.js",
@@ -36,8 +36,8 @@
    },
    {
     "path": "js/engine.js",
-    "sha256": "5469a1fda09a67681a9920e5171f79b595d3ca0ac744c994935aa8f9096b9f5e",
-    "size": 21435
+    "sha256": "bb47581135adab67909b02d1d6b7b5f8e7cd8167313a6278b4934b5c801a6ab0",
+    "size": 31772
    },
    {
     "path": "js/themes.js",
@@ -46,8 +46,8 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "97b7ff591ca3061beea8f6ccc8606198440195dfaf2b9d4e897c6cbaf36c650b",
-    "size": 2989
+    "sha256": "2555d64c28290685492b64bdbe71b06f03cd01c360766d82fb7e371e67cc2f8b",
+    "size": 2897
    },
    {
     "path": "js/zhuyin.js",
@@ -56,7 +56,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "596b879dcf465e27cdfe15a2143a0725825f13f34de4feeb7dc63a2a96de81f1",
+    "sha256": "12a035f31b3b89f870277c7acb4e73e15c1edbb6dead76bab5078594ec5c75cb",
     "size": 38
    }
   ]
