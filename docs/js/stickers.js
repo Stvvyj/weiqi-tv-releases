@@ -114,12 +114,12 @@
 
   function stickerShowing() { return WQ.S.stickerPop && WQ.now() >= WQ.S.stickerPop.t0; }
 
-  /** Called once per finished game (not missions). */
-  function recordGame(winner) {
+  /** Called once per finished game (not missions or practice). */
+  function recordGame(winner, detail) {
     var g = WQ.S.game;
-    if (!g || g.counted) return;
+    if (!g || g.counted || g.isPractice) return;
     g.counted = true;
-    WQ.recordResult(g, winner);
+    WQ.recordResult(g, winner, detail);
     stk.games++;
     var b = g.board, caps = g.pvp ? Math.max(b.capB, b.capW) : g.human === BLACK ? b.capB : b.capW;
     stk.maxCaps = Math.max(stk.maxCaps, caps);

@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121316,
+  "version": 2026121317,
   "minShell": 2,
-  "path": "bundles/2026121316/",
+  "path": "bundles/2026121317/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "09b97a8b46665a95ab0b97600c42c4b3a593b274fe8ddf5d0c84f98f6e87c19f",
+    "sha256": "fb8f73ad31fd719bbcb521e7d3bf5d2f092fc72d51fb0ac3b85dc63ffbca128e",
     "size": 24
    },
    {
@@ -41,8 +41,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "0b9e3aad772c2f3602f1c99d2e40fe0e67fc0eb3f66d1c0d40086708d01ab180",
-    "size": 145728
+    "sha256": "c7b6417a37c2ed28df0d37fa4d931961e63ff9ad8c7acdf6ef98f527fbfe1fb0",
+    "size": 149030
    },
    {
     "path": "js/audio.js",
@@ -66,8 +66,8 @@
    },
    {
     "path": "js/portrait.js",
-    "sha256": "5d208c8566d8952a43bdd1e83a7aa21c8556afd34c647c8ee87a420c579f464b",
-    "size": 39625
+    "sha256": "4834439d8af2a34a6d810df86ca2d258a2af5e4594a63c560c9cecfeedc830ab",
+    "size": 42108
    },
    {
     "path": "js/practice.js",
@@ -81,18 +81,18 @@
    },
    {
     "path": "js/records.js",
-    "sha256": "ab813e54bf95b0a29576f378f8a74b925e0d669baf40ed5e76256bb0d1ddbb88",
-    "size": 14276
+    "sha256": "6b704a959dd51dda4773266619b178d7628b7c68d3f2b9a1e80e6bf9cd0c376d",
+    "size": 18837
    },
    {
     "path": "js/review.js",
-    "sha256": "eda62fba0dc822f500b44dae329728397f7627187ec8c490c7cb0074679e4a0e",
-    "size": 10222
+    "sha256": "77b6ec815a5dd2a05d2719d9d8390563da305437d7cd32156c7b1ba39e28fec6",
+    "size": 15994
    },
    {
     "path": "js/stickers.js",
-    "sha256": "a603ede9339e496ad02c4982c0f7280d9a719ed67adf3737d0062c1f1e17dcad",
-    "size": 12775
+    "sha256": "ace0d641cd82ec5ba20da424e9de2a27da84265265648de377c707d717d082f9",
+    "size": 12819
    },
    {
     "path": "js/themes.js",
@@ -111,8 +111,8 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "c3e55ee1c9630103ad676ac1c688c6be42ee5545d7f699f261065fe4199ecb04",
-    "size": 9377
+    "sha256": "e17bc62e8d8ff0cffef373c53bd9e73d10e7e00fac53c58a3f9fed5380b7312f",
+    "size": 9561
    },
    {
     "path": "js/zhuyin.js",
@@ -126,7 +126,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "8009fdcb3582d88995f82660948176520c5943e06697b5a627ae7706271b444a",
+    "sha256": "7d2beb7730b6634351cd1db9956d5f4b5dde48a03747a1b271ea5a6bb94537d7",
     "size": 38
    }
   ]

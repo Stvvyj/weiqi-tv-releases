@@ -150,11 +150,12 @@
     if (depth > pr.maxDepth) return pr.attacker !== BLACK; // black ran out of moves
     if (depth > MAX_DEPTH || this.nodes > this.maxNodes) { this.limitHit = true; return false; }
     this.nodes++;
-    var key = this.hash(b) + (pr.maxDepth < Infinity ? '@' + depth : '');
+    var h = this.hash(b);
+    var key = pr.maxDepth < Infinity ? h + '@' + depth : h;
     var cached = this.tt.get(key);
     if (cached !== undefined) return cached;
-    path[key] = 1;
-    var attackerToMove = b.toMove === pr.attacker, moves = this.moves(b), result, hitBefore = this.limitHit;
+    path[h] = 1;
+    var attackerToMove = b.toMove === pr.attacker, moves = this.moves(b), result, hitBefore = this.limitHit, repeated = false;
     this.limitHit = false;
     if (!attackerToMove) moves.push(PASS);
     result = !attackerToMove; // attacker: OR (starts false); defender: AND (starts true)
@@ -162,13 +163,13 @@
       var child = b.copy();
       child.play(moves[i]);
       var ck = this.hash(child);
-      if (path[ck]) continue; // no repetition
+      if (path[ck]) { repeated = true; continue; } // no repetition
       var w = this.attackerWins(child, depth + 1, path);
       if (attackerToMove && w) { result = true; break; }
       if (!attackerToMove && !w) { result = false; break; }
     }
-    delete path[key];
-    if (!this.limitHit) this.tt.set(key, result);
+    delete path[h];
+    if (!this.limitHit && !repeated) this.tt.set(key, result);
     this.limitHit = this.limitHit || hitBefore;
     return result;
   };
@@ -197,8 +198,8 @@
     var canPass = !pr.tactical || moves.length === 0;
     for (var i = 0; i < moves.length; i++) {
       var child = b.copy();
-      child.play(moves[i]);
-      var before = this.nodes, aw = this.attackerWins(child, 1, {});
+      child.play(moves[i], true);
+      var before = this.nodes, aw = this.attackerWins(child, 2, {});
       var whiteWins = pr.attacker === WHITE ? aw : !aw;
       if (whiteWins) return { move: moves[i], refutes: true };
       var cost = this.nodes - before + (child.lastCaptured && child.lastCaptured.length ? 1e6 : 0);
@@ -249,7 +250,7 @@
     var bm = this.moves(bb);
     for (i = 0; i < bm.length; i++) {
       c = bb.copy();
-      if (!c.play(bm[i])) continue;
+      if (!c.play(bm[i], true)) continue;
       if (c.lastCaptured && c.lastCaptured.length) return false;
       if (c.liberties(bm[i], 2) >= 2) return false;
     }

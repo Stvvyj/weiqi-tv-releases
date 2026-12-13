@@ -111,8 +111,8 @@
     var t = WQ.theme(), S = WQ.S, game = S.game, b = game.board, tm = WQ.now();
     var capGoal = WQ.captureGoal ? WQ.captureGoal(game.rules) : 0;
     var head = game.ts ? '小對局任務　' + WQ.lvName('mission', game.ts.lv) + '　電腦 ' + WQ.difficulty().label
-      : game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
-    drawFit(c, head, PM, 92, 56, PW, t.sub, { weight: '500' });
+      : (game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
+    drawFit(c, head, PM, 92, 56, PW, game.isPractice ? t.accent : t.sub, { weight: game.isPractice ? 'bold' : '500' });
     [BLACK, WHITE].forEach(function (color) {
       var rc = WQ.cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
       c.save();
@@ -323,7 +323,7 @@
       } else if (verdict === 'best') ZH.draw(c, '好棋！跟電腦想的一樣', PM, vy, 72, t.accent, { weight: 'bold' });
       else ZH.draw(c, '這一手還不錯', PM, vy, 68, t.text, { weight: 'bold' });
     }
-    var gx = PM, gy = Y + 300, gw = PW, gh = Math.max(180, Math.min(320, H - 560 - gy)), N = rv.moves.length;
+    var gx = PM, gy = Y + 275, gw = PW, gh = Math.max(140, Math.min(240, H - 680 - gy)), N = rv.moves.length;
     ZH.draw(c, '黑棋的機會', gx, gy - 46, 50, t.sub, { weight: '500' });
     c.save();
     WQ.rrect(c, gx, gy, gw, gh, 28); c.fillStyle = t.panel; c.fill(); c.clip();
@@ -350,18 +350,32 @@
     c.strokeStyle = t.text; c.lineWidth = 5;
     c.beginPath(); c.moveTo(px(rv.idx), gy); c.lineTo(px(rv.idx), gy + gh); c.stroke();
     c.restore();
-    var ty = gy + gh + 75;
+    var ty = gy + gh + 68;
     if (rv.done <= N) {
       var pk = rv.done / (N + 1);
       ZH.draw(c, '電腦分析中 ' + Math.round(pk * 100) + '%', gx, ty, 48, t.sub, { weight: '500' });
-      WQ.drawBar(c, gx + 470, ty - 14, gw - 470, 28, pk);
+      WQ.drawBar(c, gx + 560, ty - 14, gw - 560, 28, pk);
     } else {
       var bads = 0;
       for (j = 0; j < N; j++) if (WQ.rvVerdict(rv, j) === 'bad') bads++;
       drawFit(c, bads ? '紅點是要注意的棋，共 ' + bads + ' 手' : '分析完了，沒有很差的棋，好棒！', gx, ty, 48, PW, t.sub, { weight: '500' });
     }
+    // Action buttons: 從這裡試下 + 匯出 SGF (web).
+    var btns = [{ label: '從這裡試下', accent: true, ok: function () { WQ.practiceFromReview(); } }];
+    if (WQ.IS_WEB) btns.push({ label: '匯出 SGF', accent: false, ok: function () { WQ.exportSgf(rv); } });
+    var by = ty + 62, bh = 128, bgap = 32, bw = (gw - bgap * (btns.length - 1)) / btns.length;
+    btns.forEach(function (bt, bi) {
+      var bx = gx + bi * (bw + bgap);
+      c.save();
+      WQ.rrect(c, bx, by, bw, bh, 36);
+      c.fillStyle = bt.accent ? WQ.hexToRgba(t.accent, 0.2) : t.panel; c.fill();
+      c.lineWidth = 4; c.strokeStyle = WQ.hexToRgba(bt.accent ? t.accent : t.sub, 0.6); c.stroke();
+      drawFit(c, bt.label, bx + bw / 2, by + bh / 2, 54, bw - 40, bt.accent ? t.text : t.sub, { weight: 'bold', align: 'center' });
+      c.restore();
+      WQ.hit(bx, by, bw, bh, bt.ok);
+    });
     WQ.drawToast(c);
-    WQ.drawKeyGuide(c, 0, 0, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '結束']]);
+    WQ.drawKeyGuide(c, 0, 0, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '選單']]);
   }
 
   // ---- lesson selection
@@ -461,6 +475,33 @@
       WQ.drawBar(c, L + 880, y - 15, PW - 920, 30, row[0] ? row[1] / row[0] : 0);
       y += 120;
     });
+    // Recent saved games (tap to review).
+    var logs = WQ.gamesLog || [];
+    y += 40;
+    ZH.draw(c, logs.length ? '最近棋譜（點一下看覆盤）' : '最近棋譜', L, y, 54, t.sub, { weight: '500' });
+    y += 110;
+    if (!logs.length) {
+      ZH.draw(c, '下完一盤，這裡就會保存棋譜', L, y, 52, WQ.hexToRgba(t.sub, 0.8), { weight: '500' });
+      y += 110;
+    } else {
+      logs.slice(0, 8).forEach(function (g, i) {
+        var rowTop = y - 52, rowH = 112;
+        WQ.rrect(c, L, rowTop, PW, rowH, 28); c.fillStyle = i % 2 ? t.panel : WQ.hexToRgba(t.sub, 0.08); c.fill();
+        var dt = (g.d || '').slice(5), opp = g.pvp ? '兩個人下' : g.kyu + ' 級', out = WQ.gameLogOutcome(g);
+        ZH.draw(c, dt, L + 24, y + 4, 40, t.sub, { weight: '500' });
+        drawFit(c, g.size + '路・' + opp, L + 165, y + 4, 44, 440, t.text, { weight: 'bold' });
+        ZH.draw(c, g.moves.length + '手', L + 625, y + 4, 40, t.sub, { weight: '500' });
+        drawFit(c, out.text, L + 785, y + 4, 44, 240, out.win ? t.accent : t.text, { weight: 'bold' });
+        ZH.draw(c, '看覆盤 ▸', L + PW - 24, y + 4, 40, t.accent, { weight: 'bold', align: 'right' });
+        var sy = rowTop - sc, visTop = Math.max(0, sy), visBot = Math.min(viewH, sy + rowH);
+        if (visBot > visTop) {
+          (function (entry) {
+            WQ.hit(L, visTop, PW, visBot - visTop, function () { Sound.select(); WQ.openReview(entry); });
+          })(g);
+        }
+        y += 126;
+      });
+    }
     // Learning report (for grown-ups).
     y += 40;
     var top = y;

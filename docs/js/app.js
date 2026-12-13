@@ -489,7 +489,7 @@
     return b;
   }
   function saveGame() {
-    if (!S.game || S.game.ts) return; // puzzles are not saved as a game
+    if (!S.game || S.game.ts || S.game.isPractice) return; // puzzles and practice branches are not saved
     store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp });
   }
   function savedGame() {
@@ -506,6 +506,7 @@
     var rules = {};
     Object.keys(DEFAULT_RULES).forEach(function (k) { rules[k] = g.rules && g.rules[k] !== undefined ? g.rules[k] : DEFAULT_RULES[k]; });
     var kyu = typeof g.kyu === 'number' ? g.kyu : OLD_DIFF_KYU[g.diff] || 25;
+    S.returnRv = null;
     S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap), pvp: !!g.pvp };
     ai.komi = rules.komi;
     ai.allowPass = captureGoal(rules) ? false : rules.allowPass;
@@ -518,6 +519,33 @@
     S.drops = []; S.ripples = []; S.flyers = []; S.pops = {};
     S.screen = 'game';
     saveGame();
+    if (!S.game.pvp && b.toMove !== S.game.human && !b.isOver()) runAi(b.lastMove === PASS && b.moveCount > 0);
+  }
+  function enterPractice(rv, startIdx, hintPt) {
+    ai.cancel();
+    var rules = {
+      allowPass: true, autoJudge: 'off', komi: rv.komi !== undefined ? rv.komi : 7.5,
+      handicap: rv.handicap || 0, winMode: rv.winMode || 'score', atariAssist: settings.rules.atariAssist || 'atari',
+    };
+    var moves = rv.moves.slice(0, startIdx);
+    S.returnRv = rv;
+    S.game = {
+      size: rv.size, human: rv.human, kyu: rv.kyu || settings.kyu, rules: rules, moves: moves,
+      board: replay(rv.size, moves, rules.handicap), pvp: !!rv.pvp, isPractice: true,
+    };
+    ai.komi = rules.komi;
+    ai.allowPass = captureGoal(rules) ? false : true;
+    KOMI = rules.komi;
+    var b = S.game.board;
+    var showHint = hintPt !== null && hintPt !== undefined && b.cells[hintPt] === EMPTY;
+    S.cursor = showHint ? hintPt : (b.lastMove !== PASS ? b.lastMove : b.point((rv.size / 2) | 0, (rv.size / 2) | 0));
+    var geo = gameGeom();
+    S.cursorX = geo.px(S.cursor); S.cursorY = geo.py(S.cursor);
+    S.thinking = false; S.hint = showHint ? { p: hintPt, t0: now() } : null;
+    S.blackProb = null; S.result = null; S.overlay = null;
+    S.drops = []; S.ripples = []; S.flyers = []; S.pops = {};
+    S.screen = 'game';
+    toast('試下不會算進成績喔');
     if (!S.game.pvp && b.toMove !== S.game.human && !b.isOver()) runAi(b.lastMove === PASS && b.moveCount > 0);
   }
   function newGame() {
@@ -702,7 +730,7 @@
     var title = winner === 0 ? '平手！' : humanWon ? '你贏了！' : '電腦贏了';
     if (S.game.pvp && winner !== 0) { title = winner === WHITE ? '白棋贏了！' : '黑棋贏了！'; humanWon = true; }
     S.result = { title: title, detail: detail, est: est, won: humanWon, reason: reason || '' };
-    WQ.recordGame(winner);
+    WQ.recordGame(winner, detail);
     S.resultT0 = now();
     S.overlay = resultList();
     saveGame();
@@ -901,28 +929,38 @@
     return l;
   }
   function gameMenu() {
+    var prac = !!(S.game && S.game.isPractice);
     var items = [{ label: '繼續下棋', primary: true, ok: function () { S.overlay = null; } }];
+    if (prac) items.push({ label: '回到覆盤', ok: function () { WQ.returnToReview(); } });
     if (canPass()) items.push({ label: S.game.rules.allowPass ? '跳過這一手' : '沒地方下，跳過', ok: humanPass });
-    var l = new List(items.concat([
+    items = items.concat([
       { label: '退回一步', ok: undo },
       { label: '給我提示', ok: requestHint },
       atariAssistItem(S.game.rules),
       themeItem(),
       musicItem(),
       soundItem(),
-      { label: '認輸', ok: resign },
-      { label: '回到主畫面', ok: toMenu },
-    ]));
+    ]);
+    if (!prac) items.push({ label: '認輸', ok: resign });
+    items.push({ label: '回到主畫面', ok: toMenu });
+    var l = new List(items);
     l.kind = 'game';
     return l;
   }
   function resultList() {
-    var l = new List([
-      { label: '再下一盤', primary: true, ok: function () { transition(newGame); } },
-      { label: '看覆盤', ok: function () { WQ.openReview(); } },
-      { label: '退回一步', ok: undo },
-      { label: '回到主畫面', ok: toMenu },
-    ]);
+    var items = S.game && S.game.isPractice
+      ? [
+          { label: '回到覆盤', primary: true, ok: function () { WQ.returnToReview(); } },
+          { label: '退回一步', ok: undo },
+          { label: '回到主畫面', ok: toMenu },
+        ]
+      : [
+          { label: '再下一盤', primary: true, ok: function () { transition(newGame); } },
+          { label: '看覆盤', ok: function () { WQ.openReview(); } },
+          { label: '退回一步', ok: undo },
+          { label: '回到主畫面', ok: toMenu },
+        ];
+    var l = new List(items);
     l.kind = 'result'; l.side = true;
     return l;
   }
@@ -2120,8 +2158,8 @@
     var t = theme(), game = S.game, b = game.board, tm = now(), X = PANEL_X + 10;
     var capGoal = captureGoal(game.rules);
     var head = game.ts ? '小對局任務　' + lvName('mission', game.ts.lv) + '　電腦 ' + difficulty().label
-      : game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
-    ZH.draw(c, head, X, 215, 64, t.sub, { weight: '500' });
+      : (game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
+    ZH.draw(c, head, X, 215, 64, game.isPractice ? t.accent : t.sub, { weight: game.isPractice ? 'bold' : '500' });
 
     [BLACK, WHITE].forEach(function (color) {
       var rc = cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
@@ -2455,13 +2493,12 @@
     if (S.fade) return;
     if (S.screen === 'splash') { if (k === 'ok') { S.splashT0 -= 5000; } return; }
     if (WQ.stickerShowing()) { if (k === 'ok' || k === 'back') { Sound.select(); WQ.nextSticker(250); } return; }
-    if (S.screen === 'review') { WQ.reviewKey(k); return; }
     if (S.restPop) { if ((k === 'ok' || k === 'back') && now() - S.restPop.t0 > 800) { Sound.select(); S.restPop = null; S.restNext = now() + 10 * 60000; } return; }
     if (S.screen === 'stickers') { WQ.stickersKey(k); return; }
     if (S.screen === 'records') { WQ.recordsKey(k); return; }
     if (S.overlay) {
       if (k === 'back') {
-        if (S.overlay.kind === 'result') toMenu();
+        if (S.overlay.kind === 'result') { if (S.game && S.game.isPractice) WQ.returnToReview(); else toMenu(); }
         else if (S.overlay.kind === 'tsWin' || S.overlay.kind === 'tsFail') WQ.tsBack();
         else if (S.overlay.kind === 'rushResult') { S.overlay = null; openCats(); }
         else { var wasRules = S.overlay.kind === 'rules'; S.overlay = null; Sound.back(); if (wasRules && S.screen === 'menu' && menuPage === 'play') buildMainMenu(); }
@@ -2470,6 +2507,7 @@
       S.overlay.key(k);
       return;
     }
+    if (S.screen === 'review') { WQ.reviewKey(k); return; }
     if (S.screen === 'rush') { WQ.rushKey(k); return; }
     if (S.screen === 'menu') {
       if (k === 'back') {
@@ -2734,6 +2772,7 @@
     catLevels: catLevels, chapterByKey: chapterByKey, lvName: lvName, levelHead: levelHead,
     difficulty: difficulty, lessonAsking: lessonAsking, lessonPage: lessonPage, valueKey: valueKey,
     updateDemo: updateDemo, resetParticles: resetParticles, drawMissionBox: drawMissionBox, captureGoal: captureGoal,
+    enterPractice: enterPractice,
   };
   Object.keys(wqShared).forEach(function (k) { WQ[k] = wqShared[k]; });
 
@@ -2805,7 +2844,18 @@
       for (var dd = 0; dd < 7; dd++) WQ.playTime.days[WQ.dayOffset(-dd)] = [24, 31, 12, 0, 45, 18, 27][dd] * 60000;
       WQ.daily.last = WQ.dayOffset(-1); WQ.daily.streak = 4; WQ.daily.best = 4; WQ.daily.total = 6;
       ALL_LEVELS.slice(0, 40).forEach(function (l, i) { tsProgress.solved[l.id] = 1; if (i % 7 === 3) tsProgress.fail[l.id] = 2; });
-      if (rcm[1] === 'page') { S.screen = 'records'; S.tsT0 = now(); }
+      if (WQ.gamesLog && !WQ.gamesLog.length) {
+        var mkMoves = function (n, pts) { var bb = new Go.Board(n), ms = []; pts.forEach(function (s) { var p = bb.point(s[0], s[1]); if (bb.play(p)) ms.push(p); }); return ms; };
+        WQ.gamesLog.push(
+          { id: 'demo-1', d: WQ.dayOffset(0), size: 9, kyu: 25, pvp: false, human: BLACK, handicap: 0, komi: 7.5, winMode: 'score', winner: BLACK, detail: '黑棋贏 6.5 目',
+            moves: mkMoves(9, [[4, 4], [4, 3], [3, 3], [5, 3], [3, 4], [4, 5], [5, 4], [3, 5], [5, 5], [2, 4]]) },
+          { id: 'demo-2', d: WQ.dayOffset(-1), size: 13, kyu: 26, pvp: false, human: BLACK, handicap: 0, komi: 7.5, winMode: 'score', winner: WHITE, detail: '白棋贏 2.5 目',
+            moves: mkMoves(13, [[9, 3], [3, 9], [9, 9], [3, 3], [9, 6], [6, 9], [2, 5], [4, 2], [10, 7], [7, 3]]) },
+          { id: 'demo-3', d: WQ.dayOffset(-2), size: 9, kyu: 25, pvp: true, human: BLACK, handicap: 0, komi: 7.5, winMode: 'cap3', winner: BLACK, detail: '黑棋先吃掉 3 顆',
+            moves: mkMoves(9, [[4, 4], [2, 2], [6, 6], [2, 6], [6, 2], [4, 2], [4, 6], [2, 4]]) }
+        );
+      }
+      if (rcm[1] === 'page') { S.screen = 'records'; S.tsT0 = now(); if (/tab=1/.test(location.search)) S.recTab = 1; }
       if (rcm[1] === 'rest') S.restPop = { t0: now(), min: 30 };
       if (rcm[1] === 'daily') WQ.openDaily();
       buildMainMenu('main');
