@@ -213,7 +213,7 @@
     }
     if (k === 'back') { Sound.back(); WQ.toMenu(); return; }
     if (k === 'left' || k === 'right') {
-      S.recTab = S.recTab ? 0 : 1;
+      S.recTab = ((S.recTab || 0) + (k === 'right' ? 1 : 2)) % 3;
       S.recSel = 0;
       Sound.tick(0, 0.06);
       return;
@@ -224,6 +224,7 @@
       if (k === 'ok') { Sound.select(); WQ.openReview(gamesLog[S.recSel]); return; }
       return;
     }
+    if (S.recTab === 2 && k === 'ok' && WQ.startRankGame) { Sound.select(); WQ.startRankGame(); return; }
     if (k === 'ok') { Sound.back(); WQ.toMenu(); }
   }
   var WEEKDAYS = '日一二三四五六';
@@ -251,16 +252,16 @@
       c.restore();
     });
 
-    // Left tab bar: 各級成績 | 歷史棋譜
-    var tab = S.recTab ? 1 : 0;
-    var tabs = ['各級成績', '歷史棋譜（' + gamesLog.length + ' 盤）'];
+    // Left tab bar: 各級成績 | 歷史棋譜 | 棋力成長
+    var tab = S.recTab === 1 ? 1 : S.recTab === 2 ? 2 : 0;
+    var tabs = ['各級成績', '歷史棋譜（' + gamesLog.length + '）', '棋力成長'];
     tabs.forEach(function (label, ti) {
-      var tx = L + ti * 520, ty = 1090, tw = 490, th = 96, on = tab === ti;
+      var tx = L + ti * 575, ty = 1090, tw = 550, th = 96, on = tab === ti;
       c.save();
       WQ.rrect(c, tx, ty, tw, th, 32);
       c.fillStyle = on ? t.panelHi : t.panel; c.fill();
       if (on) { c.lineWidth = 5; c.strokeStyle = t.accent; c.stroke(); }
-      WQ.drawFit(c, label, tx + tw / 2, ty + th / 2, 54, tw - 40, on ? t.text : t.sub, { weight: on ? 'bold' : '500', align: 'center' });
+      WQ.drawFit(c, label, tx + tw / 2, ty + th / 2, 52, tw - 40, on ? t.text : t.sub, { weight: on ? 'bold' : '500', align: 'center' });
       c.restore();
       WQ.hit(tx, ty, tw, th, function () { if (S.recTab !== ti) { S.recTab = ti; S.recSel = 0; Sound.tick(0, 0.06); } });
     });
@@ -279,7 +280,7 @@
         WQ.drawBar(c, L + 1100, ry - 18, 540, 36, row[0] ? row[1] / row[0] : 0);
         c.restore();
       });
-    } else {
+    } else if (tab === 1) {
       if (!gamesLog.length) {
         ZH.draw(c, '下完一盤棋，就可以在這裡隨時看覆盤！', L, 1300, 58, WQ.hexToRgba(t.sub, 0.8), { weight: '500' });
       } else {
@@ -307,6 +308,38 @@
           }, function () {
             if (S.recSel !== idx) { S.recSel = idx; Sound.tick(0, 0.04); }
           });
+        });
+      }
+    } else if (WQ.rank) {
+      var rk = WQ.rank;
+      // Top rank summary card
+      c.save();
+      WQ.rrect(c, L, 1220, 1700, 220, 36); c.fillStyle = t.panelHi; c.fill();
+      c.lineWidth = 5; c.strokeStyle = WQ.hexToRgba('#f5c542', 0.65); c.stroke();
+      WQ.drawStarBadge(c, L + 120, 1330, 82, rk.currentKyu + ' 級');
+      ZH.draw(c, '目前認證：' + rk.currentKyu + ' 級', L + 240, 1290, 62, t.text, { weight: 'bold' });
+      WQ.drawFit(c, WQ.rankStatusText(), L + 240, 1378, 50, 960, t.accent, { weight: 'bold' });
+      var bx2 = L + 1240, by2 = 1272, bw2 = 420, bh2 = 116;
+      WQ.rrect(c, bx2, by2, bw2, bh2, 32); c.fillStyle = WQ.hexToRgba(t.accent, 0.22); c.fill();
+      c.lineWidth = 4; c.strokeStyle = t.accent; c.stroke();
+      WQ.drawFit(c, '開始升等挑戰', bx2 + bw2 / 2, by2 + bh2 / 2, 50, bw2 - 36, t.text, { weight: 'bold', align: 'center' });
+      c.restore();
+      WQ.hit(bx2, by2, bw2, bh2, function () { Sound.select(); WQ.startRankGame(); });
+
+      // Promotion history list
+      var hist = rk.history || [];
+      if (!hist.length) {
+        ZH.draw(c, '參加升等挑戰，贏棋就能拿到第一張升等證書！', L, 1540, 56, WQ.hexToRgba(t.sub, 0.85), { weight: '500' });
+      } else {
+        hist.slice(0, 4).forEach(function (h, i) {
+          var ry = 1525 + i * 112;
+          c.save();
+          WQ.rrect(c, L, ry - 48, 1700, 96, 28); c.fillStyle = i % 2 ? t.panel : WQ.hexToRgba(t.sub, 0.08); c.fill();
+          WQ.drawStarBadge(c, L + 60, ry, 30, '');
+          ZH.draw(c, h.d || '', L + 120, ry, 50, t.sub, { weight: '500' });
+          ZH.draw(c, '升等認證：' + h.kyu + ' 級', L + 520, ry, 54, t.text, { weight: 'bold' });
+          ZH.draw(c, '升等成功 ★', L + 1660, ry, 48, '#f5c542', { weight: 'bold', align: 'right' });
+          c.restore();
         });
       }
     }
@@ -356,7 +389,9 @@
     ZH.draw(c, '每天遊戲時間：' + (lim ? lim + ' 分鐘' : '不限制') + '（在「設定」裡改）', rx, base + 175, 50, t.sub, { weight: '500' });
     var guide = tab === 1 && gamesLog.length
       ? [['arrows', '選擇'], ['OK', '看覆盤'], ['返回', '回到主畫面']]
-      : [['arrows', '切換分頁', 'lr'], ['返回', '回到主畫面']];
+      : tab === 2
+        ? [['arrows', '切換分頁'], ['OK', '升等挑戰'], ['返回', '回到主畫面']]
+        : [['arrows', '切換分頁', 'lr'], ['返回', '回到主畫面']];
     WQ.drawKeyGuide(c, 210, 2040, guide);
   }
 

@@ -21,7 +21,7 @@
       setGrid(WQ.CAT_GRID, PM, top, 1, PW, Math.min(500, Math.floor(avail / 4) - 34), 0, 34);
       setGrid(WQ.CHAPTER_GRID, PM, 650, 1, PW, Math.min(260, Math.floor((h - 650 - 300) / 9) - 26), 0, 26);
       setGrid(WQ.LEVEL_GRID, PM, 650, 3, 410, Math.min(540, Math.floor((h - 650 - 300) / 4) - 36), 35, 36);
-      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(240, Math.floor((h - 560 - 520) / 9) - 14), 24, 14);
+      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(220, Math.floor((h - 560 - 520) / 10) - 12), 24, 12);
     } else {
       setGrid(WQ.CAT_GRID, 190, 560, 4, 815, 1290, 66, 0);
       setGrid(WQ.CHAPTER_GRID, 190, 560, 4, 815, 300, 66, 46);
@@ -111,8 +111,9 @@
     var t = WQ.theme(), S = WQ.S, game = S.game, b = game.board, tm = WQ.now();
     var capGoal = WQ.captureGoal ? WQ.captureGoal(game.rules) : 0;
     var head = game.ts ? '小對局任務　' + WQ.lvName('mission', game.ts.lv) + '　電腦 ' + WQ.difficulty().label
-      : (game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
-    drawFit(c, head, PM, 92, 56, PW, game.isPractice ? t.accent : t.sub, { weight: game.isPractice ? 'bold' : '500' });
+      : (game.isRank ? '升等挑戰　' : game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
+    var hiHead = !!(game.isPractice || game.isRank);
+    drawFit(c, head, PM, 92, 56, PW, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
     [BLACK, WHITE].forEach(function (color) {
       var rc = WQ.cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
       c.save();
@@ -152,9 +153,11 @@
           : b.toMove === game.human ? '輪到你了' : '';
     statusLineP(c, status, Y + 70);
     var rl = game.rules, capGoal = WQ.captureGoal ? WQ.captureGoal(rl) : 0;
-    var info = '第 ' + b.moveCount + ' 手　' + (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目')) + (rl.handicap ? '　讓 ' + rl.handicap + ' 子' : '');
+    var info = game.isRank ? '第 ' + b.moveCount + ' 手　貼目 7.5'
+      : '第 ' + b.moveCount + ' 手　' + (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目')) + (rl.handicap ? '　讓 ' + rl.handicap + ' 子' : '');
     ZH.draw(c, info, W - PM, Y + 80, 48, t.sub, { weight: '500', align: 'right' });
     if (game.ts) WQ.drawMissionBox(c, PM + 10);
+    else if (game.isRank && WQ.drawRankBox) WQ.drawRankBox(c, PM + 10);
     else if (capGoal) {
       var bx0 = PM, by0 = Y + 210, bw0 = PW;
       ZH.draw(c, '目標：先吃 ' + capGoal + ' 顆就贏', bx0, by0, 56, t.accent, { weight: 'bold' });
@@ -461,6 +464,35 @@
       c.restore();
     });
     y += 600;
+    // Rank certification growth section.
+    if (WQ.rank) {
+      var rk = WQ.rank;
+      ZH.draw(c, '棋力成長紀錄', L, y, 54, t.sub, { weight: '500' });
+      y += 66;
+      c.save();
+      WQ.rrect(c, L, y, PW, 220, 36); c.fillStyle = t.panelHi; c.fill();
+      c.lineWidth = 5; c.strokeStyle = WQ.hexToRgba('#f5c542', 0.65); c.stroke();
+      WQ.drawStarBadge(c, L + 96, y + 110, 68, rk.currentKyu + ' 級');
+      drawFit(c, '目前認證：' + rk.currentKyu + ' 級', L + 190, y + 72, 54, 730, t.text, { weight: 'bold' });
+      drawFit(c, WQ.rankStatusText(), L + 190, y + 150, 44, 730, t.accent, { weight: 'bold' });
+      var bx2 = L + PW - 340, by2 = y + 54, bw2 = 316, bh2 = 112;
+      WQ.rrect(c, bx2, by2, bw2, bh2, 32); c.fillStyle = WQ.hexToRgba(t.accent, 0.22); c.fill();
+      c.lineWidth = 4; c.strokeStyle = t.accent; c.stroke();
+      drawFit(c, '升等挑戰', bx2 + bw2 / 2, by2 + bh2 / 2, 46, bw2 - 28, t.text, { weight: 'bold', align: 'center' });
+      c.restore();
+      var rsy = by2 - sc, rTop = Math.max(0, rsy), rBot = Math.min(viewH, rsy + bh2);
+      if (rBot > rTop) WQ.hit(bx2, rTop, bw2, rBot - rTop, function () { Sound.select(); WQ.startRankGame(); });
+      y += 242;
+      (rk.history || []).slice(0, 4).forEach(function (h, i) {
+        WQ.rrect(c, L, y, PW, 92, 26); c.fillStyle = i % 2 ? t.panel : WQ.hexToRgba(t.sub, 0.08); c.fill();
+        WQ.drawStarBadge(c, L + 44, y + 46, 24, '');
+        ZH.draw(c, h.d || '', L + 92, y + 48, 40, t.sub, { weight: '500' });
+        drawFit(c, '升等認證：' + h.kyu + ' 級', L + 410, y + 48, 44, 560, t.text, { weight: 'bold' });
+        ZH.draw(c, '升等成功 ★', L + PW - 24, y + 48, 40, '#f5c542', { weight: 'bold', align: 'right' });
+        y += 106;
+      });
+      y += 45;
+    }
     ZH.draw(c, '跟每個級數的電腦下過的棋', L, y, 54, t.sub, { weight: '500' });
     var ks = Object.keys(rec.kyu).map(Number).sort(function (a, b) { return b - a; });
     if (ks.length > 6) ks = ks.slice(ks.length - 6);

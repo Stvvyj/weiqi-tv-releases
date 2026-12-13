@@ -40,6 +40,11 @@
     { id: 'compass', e: '🧭', name: '指南針', how: '「方向感」全部過關', bg: '#94a3b8' },
     { id: 'rush5', e: '⚡', name: '閃電手', how: '吃子快打單局答對 5 題', bg: '#fde047' },
     { id: 'rush12', e: '🦅', name: '極速王', how: '吃子快打單局答對 12 題', bg: '#f97316' },
+    { id: 'rank1', e: '🎖️', name: '升等星', how: '第一次升等成功', bg: '#fbbf24' },
+    { id: 'rank25', e: '🥉', name: '銅牌棋士', how: '升等認證到 25 級', bg: '#d97706' },
+    { id: 'rank20', e: '🥈', name: '銀牌棋士', how: '升等認證到 20 級', bg: '#94a3b8' },
+    { id: 'rank15', e: '🥇', name: '金牌棋士', how: '升等認證到 15 級', bg: '#facc15' },
+    { id: 'rank10', e: '💎', name: '十級高手', how: '升等認證到 10 級', bg: '#38bdf8' },
   ];
 
   var stk = WQ.load('weiqi.stickers', null) || {};
@@ -87,6 +92,11 @@
         return !!cc && WQ.solvedIn(cc.levels) === cc.levels.length;
       case 'rush5': return !!(WQ.rushStats && WQ.rushStats.best >= 5);
       case 'rush12': return !!(WQ.rushStats && WQ.rushStats.best >= 12);
+      case 'rank1': return !!(WQ.rank && WQ.rank.currentKyu <= 29);
+      case 'rank25': return !!(WQ.rank && WQ.rank.currentKyu <= 25);
+      case 'rank20': return !!(WQ.rank && WQ.rank.currentKyu <= 20);
+      case 'rank15': return !!(WQ.rank && WQ.rank.currentKyu <= 15);
+      case 'rank10': return !!(WQ.rank && WQ.rank.currentKyu <= 10);
     }
     return false;
   }
@@ -130,6 +140,7 @@
       stk.winSizes[g.size] = 1;
     }
     WQ.store('weiqi.stickers', stk);
+    if (g.isRank && WQ.recordRankResult) WQ.recordRankResult(winner === g.human);
     checkStickers();
   }
 

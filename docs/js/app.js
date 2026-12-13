@@ -490,7 +490,7 @@
   }
   function saveGame() {
     if (!S.game || S.game.ts || S.game.isPractice) return; // puzzles and practice branches are not saved
-    store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp });
+    store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp, isRank: !!S.game.isRank });
   }
   function savedGame() {
     var g = load('weiqi.game', null);
@@ -507,7 +507,7 @@
     Object.keys(DEFAULT_RULES).forEach(function (k) { rules[k] = g.rules && g.rules[k] !== undefined ? g.rules[k] : DEFAULT_RULES[k]; });
     var kyu = typeof g.kyu === 'number' ? g.kyu : OLD_DIFF_KYU[g.diff] || 25;
     S.returnRv = null;
-    S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap), pvp: !!g.pvp };
+    S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap), pvp: !!g.pvp, isRank: !!g.isRank };
     ai.komi = rules.komi;
     ai.allowPass = captureGoal(rules) ? false : rules.allowPass;
     KOMI = rules.komi;
@@ -749,6 +749,7 @@
   }
 
   function undo() {
+    if (S.game && S.game.isRank) { Sound.illegal(); toast('升等戰不能悔棋喔'); return; }
     ai.cancel();
     S.thinking = false; S.result = null; S.hint = null; S.overlay = null;
     var g = S.game, moves = g.moves;
@@ -765,6 +766,7 @@
 
   function requestHint() {
     S.overlay = null;
+    if (S.game && S.game.isRank) { Sound.illegal(); toast('升等戰不能看提示喔'); return; }
     if (!humansTurn()) return;
     S.thinking = true;
     var game = S.game, snap = game.board.copy();
@@ -795,7 +797,8 @@
       var ds = WQ.dailyStreak();
       items.push({ label: '每日一題', primary: true, sub: WQ.dailyDone() ? '今天做完了！連續 ' + ds + ' 天' : ds ? '已經連續 ' + ds + ' 天，今天也來一題' : '每天一題，天天進步', ok: function () { WQ.openDaily(); } });
       items.push({ label: '我的貼紙', primary: true, sub: '收集了 ' + WQ.stickerCount() + ' / ' + WQ.STICKERS.length + ' 張', ok: function () { WQ.openStickers(); } });
-      items.push({ label: '我的成績', primary: true, sub: '下棋紀錄和學習報告', ok: function () { WQ.openRecords(); } });
+      var rkSub = WQ.rank ? '認證 ' + WQ.rank.currentKyu + ' 級・紀錄和報告' : '下棋紀錄和學習報告';
+      items.push({ label: '我的成績', primary: true, sub: rkSub, ok: function () { WQ.openRecords(); } });
       items.push({ label: '設定', primary: true, sub: '畫面、聲音、每天遊戲時間', ok: function () { S.overlay = avList(); } });
       mainMenu = new List(items, mainMenu ? Math.min(mainMenu.index, items.length - 1) : 0);
       mainMenu.big = true;
@@ -803,6 +806,7 @@
     }
     if (saved) items.push({ label: '繼續上一盤', primary: true, ok: function () { transition(function () { enterGame(saved); }); } });
     items.push({ label: '開始新的一盤', primary: !saved, ok: function () { transition(newGame); } });
+    if (WQ.rankMenuLabel) items.push({ label: WQ.rankMenuLabel(), ok: function () { WQ.startRankGame(); } });
     items.push({
       label: '棋盤大小', value: function () { return settings.size + ' 路'; },
       change: function (d) { settings.size = SIZES[(SIZES.indexOf(settings.size) + d + SIZES.length) % SIZES.length]; saveSettings(); restartDemo(); },
@@ -929,14 +933,16 @@
     return l;
   }
   function gameMenu() {
-    var prac = !!(S.game && S.game.isPractice);
+    var prac = !!(S.game && S.game.isPractice), isRank = !!(S.game && S.game.isRank);
     var items = [{ label: '繼續下棋', primary: true, ok: function () { S.overlay = null; } }];
     if (prac) items.push({ label: '回到覆盤', ok: function () { WQ.returnToReview(); } });
     if (canPass()) items.push({ label: S.game.rules.allowPass ? '跳過這一手' : '沒地方下，跳過', ok: humanPass });
+    if (!isRank) {
+      items.push({ label: '退回一步', ok: undo });
+      items.push({ label: '給我提示', ok: requestHint });
+      items.push(atariAssistItem(S.game.rules));
+    }
     items = items.concat([
-      { label: '退回一步', ok: undo },
-      { label: '給我提示', ok: requestHint },
-      atariAssistItem(S.game.rules),
       themeItem(),
       musicItem(),
       soundItem(),
@@ -954,12 +960,18 @@
           { label: '退回一步', ok: undo },
           { label: '回到主畫面', ok: toMenu },
         ]
-      : [
-          { label: '再下一盤', primary: true, ok: function () { transition(newGame); } },
-          { label: '看覆盤', ok: function () { WQ.openReview(); } },
-          { label: '退回一步', ok: undo },
-          { label: '回到主畫面', ok: toMenu },
-        ];
+      : S.game && S.game.isRank
+        ? [
+            { label: '再來一場升等戰', primary: true, ok: function () { WQ.startRankGame(); } },
+            { label: '看覆盤', ok: function () { WQ.openReview(); } },
+            { label: '回到主畫面', ok: toMenu },
+          ]
+        : [
+            { label: '再下一盤', primary: true, ok: function () { transition(newGame); } },
+            { label: '看覆盤', ok: function () { WQ.openReview(); } },
+            { label: '退回一步', ok: undo },
+            { label: '回到主畫面', ok: toMenu },
+          ];
     var l = new List(items);
     l.kind = 'result'; l.side = true;
     return l;
@@ -2158,8 +2170,9 @@
     var t = theme(), game = S.game, b = game.board, tm = now(), X = PANEL_X + 10;
     var capGoal = captureGoal(game.rules);
     var head = game.ts ? '小對局任務　' + lvName('mission', game.ts.lv) + '　電腦 ' + difficulty().label
-      : (game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
-    ZH.draw(c, head, X, 215, 64, game.isPractice ? t.accent : t.sub, { weight: game.isPractice ? 'bold' : '500' });
+      : (game.isRank ? '升等挑戰　' : game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
+    var hiHead = !!(game.isPractice || game.isRank);
+    ZH.draw(c, head, X, 215, 64, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
 
     [BLACK, WHITE].forEach(function (color) {
       var rc = cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
@@ -2200,8 +2213,9 @@
       }
     }
 
-    // Balance bar, mission box, or capture-go progress box.
+    // Balance bar, mission box, rank challenge box, or capture-go progress box.
     if (game.ts) drawMissionBox(c, X);
+    else if (game.isRank && WQ.drawRankBox) WQ.drawRankBox(c, X);
     else if (capGoal) {
       var cb = { x: PANEL_X, y: 1150, w: PANEL_W, h: 250 };
       c.save(); rrect(c, cb.x, cb.y, cb.w, cb.h, 50); c.fillStyle = t.panel; c.fill();
@@ -2226,13 +2240,14 @@
       c.fillStyle = '#121212'; c.textAlign = 'right'; c.fillText(Math.round((1 - S.blackProbShown) * 100) + '%', bx + bw - 30, by + bh / 2 + 2);
     }
 
-    ZH.draw(c, '第 ' + b.moveCount + ' 手', X, 1470, 68, t.sub, { weight: '500' });
+    ZH.draw(c, '第 ' + b.moveCount + ' 手', X, 1490, 68, t.sub, { weight: '500' });
     var rl = game.rules;
-    var rtext = (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目'))
+    var rtext = game.isRank ? '貼目 7.5　不讓子　不能悔棋'
+      : (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目'))
       + (rl.handicap ? '　讓 ' + rl.handicap + ' 子' : '')
       + (!capGoal && !rl.allowPass ? '　不能跳過' : '')
       + (rl.atariAssist === 'atari' ? '　叫吃提醒' : rl.atariAssist === 'libs' ? '　顯示氣數' : '');
-    ZH.draw(c, rtext, X, 1570, 56, hexToRgba(t.sub, 0.85), { weight: '500' });
+    ZH.draw(c, rtext, X, 1585, 56, hexToRgba(t.sub, 0.85), { weight: '500' });
 
     drawToast(c, X, 1740, 'left');
 
@@ -2458,7 +2473,8 @@
     else if (S.screen === 'tsChapters') drawChapters(ctx);
     else if (S.screen === 'tsLevels') drawLevels(ctx);
     if (S.overlay) drawOverlay(ctx);
-    if (WQ.stickerShowing()) WQ.drawStickerPop(ctx);
+    if (WQ.rankShowing && WQ.rankShowing()) WQ.drawRankPop(ctx);
+    else if (WQ.stickerShowing()) WQ.drawStickerPop(ctx);
     else if (S.restPop) WQ.drawRestPop(ctx);
 
     if (S.fade) {
@@ -2492,6 +2508,7 @@
     Sound.unlock();
     if (S.fade) return;
     if (S.screen === 'splash') { if (k === 'ok') { S.splashT0 -= 5000; } return; }
+    if (WQ.rankShowing && WQ.rankShowing()) { if (k === 'ok' || k === 'back') WQ.dismissRankPop(); return; }
     if (WQ.stickerShowing()) { if (k === 'ok' || k === 'back') { Sound.select(); WQ.nextSticker(250); } return; }
     if (S.restPop) { if ((k === 'ok' || k === 'back') && now() - S.restPop.t0 > 800) { Sound.select(); S.restPop = null; S.restNext = now() + 10 * 60000; } return; }
     if (S.screen === 'stickers') { WQ.stickersKey(k); return; }
@@ -2566,7 +2583,7 @@
     S.lastInput = now();
     Sound.unlock(); Speech.unlock();
     if (S.fade) return;
-    if (S.screen === 'splash' || WQ.stickerShowing() || S.restPop) { onKey('ok'); return; }
+    if (S.screen === 'splash' || (WQ.rankShowing && WQ.rankShowing()) || WQ.stickerShowing() || S.restPop) { onKey('ok'); return; }
     var h = findHit(p);
     if (h && h.tap) h.tap(p, type);
   }
@@ -2592,7 +2609,7 @@
       if (S.pointer !== 'mouse') return;
       var p = toLogical(e), h = findHit(p);
       canvas.style.cursor = h ? 'pointer' : 'default';
-      if (h && h.hover && !S.fade && !WQ.stickerShowing() && !S.restPop) h.hover(p);
+      if (h && h.hover && !S.fade && !(WQ.rankShowing && WQ.rankShowing()) && !WQ.stickerShowing() && !S.restPop) h.hover(p);
     });
     // No scrolling, zooming or long-press menu on phones and tablets.
     ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick', 'contextmenu'].forEach(function (ev) {
@@ -2772,7 +2789,7 @@
     catLevels: catLevels, chapterByKey: chapterByKey, lvName: lvName, levelHead: levelHead,
     difficulty: difficulty, lessonAsking: lessonAsking, lessonPage: lessonPage, valueKey: valueKey,
     updateDemo: updateDemo, resetParticles: resetParticles, drawMissionBox: drawMissionBox, captureGoal: captureGoal,
-    enterPractice: enterPractice,
+    enterGame: enterGame, enterPractice: enterPractice,
   };
   Object.keys(wqShared).forEach(function (k) { WQ[k] = wqShared[k]; });
 
@@ -2818,6 +2835,14 @@
         tsProgress.needReview = tsProgress.needReview || {};
         ALL_LEVELS.slice(0, 3).forEach(function (lv) { tsProgress.fail[lv.id] = 2; tsProgress.needReview[lv.id] = 1; });
         S.tsSel = { cat: 0, ch: 0, lv: 0, top: null }; S.tsT0 = now(); S.screen = 'tsCats';
+      } else if (m[1] === 'rank' || m[1] === 'rankcert') {
+        if (WQ.rank) { WQ.rank.currentKyu = m[1] === 'rankcert' ? 28 : 29; WQ.rank.recent = [1]; }
+        var rMoves = [], rb = new Go.Board(9);
+        [[4, 4], [4, 3], [3, 3], [5, 3], [3, 4], [4, 5], [5, 4], [3, 5]].forEach(function (s) { var p = rb.point(s[0], s[1]); if (rb.play(p)) rMoves.push(p); });
+        enterGame({ size: 9, human: BLACK, kyu: WQ.rank ? WQ.rank.currentKyu : 29,
+          rules: { allowPass: true, autoJudge: 'end', komi: 7.5, handicap: 0, winMode: 'score', atariAssist: 'off' },
+          moves: rMoves, pvp: false, isRank: true });
+        if (m[1] === 'rankcert' && WQ.showRankPop) { WQ.showRankPop(28, WQ.dayStr()); S.rankPop.t0 = now() - 500; }
       } else {
         var isCap = m[1] === 'cap', isLibs = m[1] === 'libs';
         var sz = isCap || isLibs ? 9 : 13;
@@ -2855,7 +2880,15 @@
             moves: mkMoves(9, [[4, 4], [2, 2], [6, 6], [2, 6], [6, 2], [4, 2], [4, 6], [2, 4]]) }
         );
       }
-      if (rcm[1] === 'page') { S.screen = 'records'; S.tsT0 = now(); if (/tab=1/.test(location.search)) S.recTab = 1; }
+      if (WQ.rank && !WQ.rank.history.length) {
+        WQ.rank.currentKyu = 28; WQ.rank.recent = [1];
+        WQ.rank.history.push({ kyu: 28, d: WQ.dayOffset(-1) }, { kyu: 29, d: WQ.dayOffset(-5) });
+      }
+      if (rcm[1] === 'page') {
+        S.screen = 'records'; S.tsT0 = now();
+        var tm2 = /tab=(\d)/.exec(location.search);
+        if (tm2) S.recTab = +tm2[1];
+      }
       if (rcm[1] === 'rest') S.restPop = { t0: now(), min: 30 };
       if (rcm[1] === 'daily') WQ.openDaily();
       buildMainMenu('main');
