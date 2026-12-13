@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121314,
+  "version": 2026121315,
   "minShell": 2,
-  "path": "bundles/2026121314/",
+  "path": "bundles/2026121315/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "b3465c219757ac5ed7427748d9541b703ba057bcef855882fc5cb426e817a0cf",
+    "sha256": "2d9ec1f8854f43212fa2b49e8a677cb611e3faeb85fd1cde4ade9f2cd8049849",
     "size": 24
    },
    {
@@ -26,8 +26,8 @@
    },
    {
     "path": "index.html",
-    "sha256": "6472736c4ae98dd82d95cff702dfbb91e42570bbf974baa3959c344f45af5ce9",
-    "size": 1599
+    "sha256": "cc760d8a65bcb1edcbb9303ce118cc43c7d16c119bca17b21fa062973f7c8d75",
+    "size": 1789
    },
    {
     "path": "js/ai-worker.js",
@@ -41,13 +41,18 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "c468888211a26968c692660d1c7517f15ca79e0a32580ca1161034e4376e23e1",
-    "size": 207648
+    "sha256": "760681d9269c720f6b47596b73e5be086ec2d9e4768901f2a94c5599abebb462",
+    "size": 142807
    },
    {
     "path": "js/audio.js",
     "sha256": "47f44494817b3622568ac37370b9f0d6359152e0143e3093cb23d75afbced2a5",
     "size": 10371
+   },
+   {
+    "path": "js/backup.js",
+    "sha256": "5b7bdd455eab43c432c2135ac6675fdb6632f5bcd2ceb22d3410ffc4a46aea54",
+    "size": 7534
    },
    {
     "path": "js/engine.js",
@@ -60,9 +65,29 @@
     "size": 21816
    },
    {
+    "path": "js/portrait.js",
+    "sha256": "078064d875875421a4d3f01ea7e8e3a3965382c035140c36eb6329872ce32bd5",
+    "size": 39315
+   },
+   {
     "path": "js/qrcode.js",
     "sha256": "79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c",
     "size": 56694
+   },
+   {
+    "path": "js/records.js",
+    "sha256": "3037c187e94286c1f19e7acce207e43fd27c115dcb4bccfe430f2a2197ff9e85",
+    "size": 13953
+   },
+   {
+    "path": "js/review.js",
+    "sha256": "eda62fba0dc822f500b44dae329728397f7627187ec8c490c7cb0074679e4a0e",
+    "size": 10222
+   },
+   {
+    "path": "js/stickers.js",
+    "sha256": "2a7e56752c45b4f4f0f835be31406dcc18a9bd8853a7baeac7f1ab637f88bdb4",
+    "size": 12420
    },
    {
     "path": "js/themes.js",
@@ -81,8 +106,8 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "add516ff65475a31de8f333a8ae188b463f7ab4796f5fb08f45994ab2df00f25",
-    "size": 8926
+    "sha256": "730936f7c531f1cd25351c436a276f0a470ca328facfc654d0474bf9af547fe1",
+    "size": 9135
    },
    {
     "path": "js/zhuyin.js",
@@ -96,7 +121,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "9a63879285607190a956e1c25580656528d88e656050023aa28cfdeb6d5644c0",
+    "sha256": "16449bf023275e8aafbc9ba8e6120df3d6afffcf6394c1c4d815c3a4cae748b4",
     "size": 38
    }
   ]
