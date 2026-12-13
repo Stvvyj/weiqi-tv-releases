@@ -1,0 +1,73 @@
+/* Visual themes. Colours are CSS strings; gradients list highlight -> shadow. */
+(function (root) {
+  'use strict';
+  root.THEMES = [
+    {
+      id: 'kaya', name: '木頭棋盤',
+      bg: ['#3a2512', '#1b1009', '#0d0805'],
+      board: ['#e6b874', '#d29e57', '#bf8a44'],
+      grain: 'rgba(110,64,20,0.10)', grainLines: 55,
+      line: '#3b2410', star: '#3b2410', coord: 'rgba(59,36,16,0.7)',
+      black: ['#6b6b6b', '#1c1c1c', '#050505'], white: ['#ffffff', '#efeadf', '#b9b1a1'],
+      shadow: 'rgba(30,15,0,0.55)',
+      cursor: '#ff6a3d', text: '#f7ead2', sub: '#c8ae86', accent: '#f0c674',
+      panel: 'rgba(255,230,190,0.07)', panelHi: 'rgba(240,198,116,0.20)',
+      particle: 'dust', particleColor: '255,214,150',
+      frame: '#5c3a19',
+    },
+    {
+      id: 'ink', name: '水墨畫',
+      bg: ['#f1ece0', '#e2dbcb', '#cfc6b2'],
+      board: ['#f7f2e6', '#efe7d5', '#e3d8c1'],
+      grain: 'rgba(0,0,0,0.05)', grainLines: 20,
+      line: '#2b2b2b', star: '#111111', coord: 'rgba(40,40,40,0.65)',
+      black: ['#484848', '#141414', '#000000'], white: ['#ffffff', '#f8f6f0', '#cbc4b5'],
+      shadow: 'rgba(0,0,0,0.28)',
+      cursor: '#b3261e', text: '#1d1d1d', sub: '#5f5a50', accent: '#b3261e',
+      panel: 'rgba(0,0,0,0.05)', panelHi: 'rgba(179,38,30,0.12)',
+      particle: 'ink', particleColor: '30,30,30',
+      frame: '#b9ae98',
+    },
+    {
+      id: 'neon', name: '霓虹燈',
+      bg: ['#160f33', '#0a0820', '#02020a'],
+      board: ['#141c3d', '#0f1631', '#0a0f24'],
+      grain: 'rgba(0,0,0,0)', grainLines: 0,
+      line: '#2be6ff', star: '#ff4fd8', coord: 'rgba(43,230,255,0.7)',
+      black: ['#c26bff', '#4a1290', '#16002e'], white: ['#ffffff', '#c4fcff', '#36cfe3'],
+      shadow: 'rgba(43,230,255,0.35)',
+      cursor: '#ffe14f', text: '#eaf8ff', sub: '#8aa6c8', accent: '#ff4fd8',
+      panel: 'rgba(43,230,255,0.07)', panelHi: 'rgba(255,79,216,0.18)',
+      particle: 'spark', particleColor: '43,230,255',
+      frame: '#2be6ff', glow: true,
+    },
+    {
+      id: 'bamboo', name: '竹林',
+      bg: ['#24452f', '#13281b', '#08140d'],
+      board: ['#d3dca4', '#c3cd8e', '#aebb78'],
+      grain: 'rgba(53,90,34,0.15)', grainLines: 40,
+      line: '#2e4220', star: '#2e4220', coord: 'rgba(46,66,32,0.7)',
+      black: ['#59655c', '#151d17', '#040705'], white: ['#ffffff', '#f2f4e7', '#b6bea2'],
+      shadow: 'rgba(0,20,0,0.45)',
+      cursor: '#ffb13b', text: '#ecf3de', sub: '#a7bd94', accent: '#ffb13b',
+      panel: 'rgba(220,255,200,0.06)', panelHi: 'rgba(255,177,59,0.18)',
+      particle: 'leaf', particleColor: '150,200,110',
+      frame: '#6d7f45',
+    },
+    {
+      id: 'night', name: '星空',
+      bg: ['#1b2a4d', '#0c1630', '#040814'],
+      board: ['#283d6a', '#1f3258', '#172647'],
+      grain: 'rgba(255,255,255,0.05)', grainLines: 0,
+      line: '#b4c6ee', star: '#ffd86b', coord: 'rgba(180,198,238,0.7)',
+      black: ['#5f6a80', '#161b28', '#04060b'], white: ['#ffffff', '#eef3ff', '#b3bfda'],
+      shadow: 'rgba(0,0,0,0.5)',
+      cursor: '#ffd86b', text: '#eff3ff', sub: '#9dabca', accent: '#ffd86b',
+      panel: 'rgba(255,255,255,0.06)', panelHi: 'rgba(255,216,107,0.16)',
+      particle: 'star', particleColor: '255,255,255',
+      frame: '#3d5488',
+    },
+  ];
+  root.FONT_SANS = '"Noto Sans TC","Noto Sans CJK TC","Source Han Sans TC","PingFang TC","Microsoft JhengHei","Droid Sans Fallback","WenQuanYi Zen Hei",sans-serif';
+  root.FONT_SERIF = '"Noto Serif TC","Noto Serif CJK TC","Source Han Serif TC","Songti TC","PMingLiU",' + root.FONT_SANS;
+})(typeof self !== 'undefined' ? self : this);

@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121301,
+  "version": 2026121302,
   "minShell": 2,
-  "path": "bundles/2026121301/",
+  "path": "bundles/2026121302/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "a2de51e77585f5fa6f309b5eed97ad7ff348d9e700b6e932a181d1fb2ea6d2fb",
+    "sha256": "da6f9226d1f09b1b97542724a2b5eed58aed610a1874bceb250cfbfc334cd054",
     "size": 24
    },
    {
@@ -16,28 +16,28 @@
    },
    {
     "path": "js/ai-worker.js",
-    "sha256": "31b6910ef3de1653244765a8402531aee93d72d95d5ada2f9f86de7b39230254",
-    "size": 724
+    "sha256": "9537e48e6bd871cd98384432332c3b079eb1ae7f3dba6db1ebeef5799af92f76",
+    "size": 751
    },
    {
     "path": "js/ai.js",
-    "sha256": "512e81c5b00839ac3f3eb44f7faa48d64429d7b11b1b3bd87035a4f1454b3fff",
-    "size": 3611
+    "sha256": "fca7c084a9c872da92af24083c1461eb001675e542d6b99b43eaf62cda86eeca",
+    "size": 3785
    },
    {
     "path": "js/app.js",
-    "sha256": "d5d7194726803680c1b509249890b61e011a3cd42a1fd7a9387ac6a53c10d3fa",
-    "size": 48956
+    "sha256": "bb01d7264a2a20d5dadea638e481dab7e1e34ade8fa05ffa9e077e8e804c75e5",
+    "size": 54467
    },
    {
     "path": "js/audio.js",
-    "sha256": "44fd4c73da0aa1c17cbf4eff5e5ad2323389f46f53175245561fde7714c3f403",
-    "size": 2985
+    "sha256": "74437771d719339c4fb783555b42dd2518c648721cf12ea6cf1728b9306a6b24",
+    "size": 9716
    },
    {
     "path": "js/engine.js",
-    "sha256": "09bc133481e75a6a949d830ac997b15fda892992222b90373dde83aacbe62374",
-    "size": 18497
+    "sha256": "5469a1fda09a67681a9920e5171f79b595d3ca0ac744c994935aa8f9096b9f5e",
+    "size": 21435
    },
    {
     "path": "js/themes.js",
@@ -46,17 +46,17 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "9fceab257d8e81d2cfce9a37faa71d0a53d7ebd362f561eecb323744d4ad290a",
-    "size": 2547
+    "sha256": "97b7ff591ca3061beea8f6ccc8606198440195dfaf2b9d4e897c6cbaf36c650b",
+    "size": 2989
    },
    {
     "path": "js/zhuyin.js",
-    "sha256": "25575d96129085218fa96f258e05db9e2ef90ae54e234a8a3485ab13f69ae427",
-    "size": 4939
+    "sha256": "f887e40789d04c9d70ba32078b5df188cf544d972b6bef70c553a4cc5df32f90",
+    "size": 4959
    },
    {
     "path": "version.js",
-    "sha256": "dbacd5d0b5a6d3a280a8bf6bc432c5e03bcb1d23b44a36b238375610b767b9f2",
+    "sha256": "fa3a694a88d1ee50314aee08196fab3421f9169278f957755ed1719eec5cd6f1",
     "size": 38
    }
   ]
