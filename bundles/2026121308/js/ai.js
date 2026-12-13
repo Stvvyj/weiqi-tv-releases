@@ -35,6 +35,7 @@
           resolve(msgs.map(function (m) {
             var b = Go.Board.fromJSON(m.board);
             if (m.cmd === 'search') return new Go.Mcts(m.komi, m.seed, m.allowPass).search(b, m.playouts, m.millis);
+            if (m.cmd === 'tsumego') return m.op === 'hint' ? { move: Tsumego.hint(m.spec, b) } : Tsumego.turn(m.spec, b);
             return Go.estimateScore(b, m.komi, m.playouts, m.seed);
           }));
         }, 30);
@@ -89,10 +90,28 @@
     });
   };
 
+  /** Searches a position; returns the best point and the winning rate for the side to move. */
+  AiPool.prototype.analyse = function (board, playouts, millis) {
+    return this._run(this.workers, this._searchMsgs(board, playouts, millis)).then(function (rs) {
+      var area = board.area, best = Go.PASS, bestV = 0, wins = 0, i, p;
+      for (p = 0; p < area; p++) {
+        var v = 0, w = 0;
+        for (i = 0; i < rs.length; i++) { v += rs[i].visits[p]; w += rs[i].wins[p]; }
+        if (v > bestV) { bestV = v; best = p; wins = w; }
+      }
+      return { point: best, winRate: bestV ? wins / bestV : 0.5 };
+    });
+  };
   AiPool.prototype.score = function (board, playouts) {
     var ws = this.workers.length ? [this.workers[0]] : [];
     var msg = { cmd: 'score', board: board.toJSON(), komi: this.komi, playouts: playouts || 400, seed: (Math.random() * 1e9) >>> 0 };
     return this._run(ws, [msg]).then(function (r) { return r[0]; });
+  };
+
+  /** Life-and-death solver on one worker. op: 'turn' (after black's move) or 'hint'. */
+  AiPool.prototype.tsumego = function (op, spec, board) {
+    var ws = this.workers.length ? [this.workers[0]] : [];
+    return this._run(ws, [{ cmd: 'tsumego', op: op, spec: spec, board: board.toJSON() }]).then(function (r) { return r[0]; });
   };
 
   root.AiPool = AiPool;

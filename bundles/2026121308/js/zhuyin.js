@@ -12,8 +12,8 @@
   'use strict';
 
   var TONES = { 'ˊ': 1, 'ˇ': 1, 'ˋ': 1 };
-  var COL = 0.44;   // zhuyin column width, in units of the character size
-  var GAP = 0.06;   // space after each character
+  var COL = 0.58;   // zhuyin column width (symbols + tone mark), in units of the character size
+  var GAP = 0.12;   // space after each character
   var cache = {};
 
   function isHan(ch) { return /[㐀-鿿豈-﫿]/.test(ch); }
