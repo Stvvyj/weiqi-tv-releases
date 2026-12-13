@@ -748,7 +748,7 @@
     };
   }
   function avList() {
-    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat([limitItem(), { label: '進度備份碼', ok: openBackup }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
+    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB ? [tapItem()] : []).concat([limitItem(), { label: '進度備份碼', ok: openBackup }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
     l.kind = 'av';
     return l;
   }
@@ -2482,7 +2482,7 @@
     var pt = pointAt(g, p);
     if (pt >= 0 && pt !== S.cursor) S.cursor = pt;
   }
-  /** Mouse: a click plays. Finger: the first tap shows the stone, a second tap on it plays. */
+  /** 點兩下 (default): the first tap or click shows the stone, a second one on it plays. 點一下: plays at once. */
   function boardTap(p, type, g) {
     var ts = S.game.ts;
     if (ts && ts.kind === 'lesson' && !lessonAsking()) { onKey('ok'); return; }
@@ -2490,7 +2490,7 @@
     if (!cm) return;
     var pt = pointAt(g, p);
     if (pt < 0) return;
-    if (type === 'mouse' || cm === 1 || (S.cursor === pt && S.armed === pt)) { S.cursor = pt; S.armed = -1; onKey('ok'); return; }
+    if (settings.tapMode === 'one' || cm === 1 || (S.cursor === pt && S.armed === pt)) { S.cursor = pt; S.armed = -1; onKey('ok'); return; }
     S.cursor = pt; S.armed = pt; Sound.tick();
     if (!S.tapTip) { S.tapTip = true; toast('再點一次，就下在這裡'); }
   }
@@ -2696,13 +2696,14 @@
     c.save(); c.globalAlpha = tk;
     ZH.draw(c, '圍棋', cx, cy + 420 - (1 - tk) * 50, 240, t.text, { weight: '900', serif: true, align: 'center' });
     c.restore();
-    if (tm > 2100 && !S.fade) transition(function () { S.screen = 'menu'; menuT0 = now(); buildMainMenu('main'); maybeAskInstall(); });
+    if (tm > 2100 && !S.fade) transition(function () { S.screen = 'menu'; menuT0 = now(); buildMainMenu('main'); firstRunAsk(); });
   }
 
   function drawOverlay(c) {
     var t = theme(), l = S.overlay, k = ease.outCubic(prog(l.t0, 350));
     HITS = [];
     if (l.kind === 'backup') { drawBackup(c, l, k); return; }
+    if (l.kind === 'tapmode') { drawTapMode(c, l, k); return; }
     if (l.kind === 'tsWin' || l.kind === 'tsFail') { drawTsResult(c, l, k); return; }
     if (l.kind === 'result') {
       // Result card replaces the side panel.
@@ -2962,6 +2963,88 @@
     }
   }
 
+  // ------------------------------------------------ 下棋方式（點一下／點兩下）
+  // Asked the first time the web version opens; can be changed in 設定.
+  function firstRunAsk() {
+    if (IS_WEB && !settings.tapMode && !S.overlay) S.overlay = tapModeList(true);
+    else maybeAskInstall();
+  }
+  function tapModeList(first) {
+    function choose(m) {
+      return function () {
+        settings.tapMode = m; saveSettings();
+        S.overlay = first ? null : avList();
+        toast(m === 'one' ? '好了！點一下就會下棋' : '好了！點兩下才會下棋');
+        if (first) maybeAskInstall();
+      };
+    }
+    var l = new List([{ label: '點兩下', ok: choose('two') }, { label: '點一下', ok: choose('one') }], settings.tapMode === 'one' ? 1 : 0);
+    l.kind = 'tapmode';
+    var base = l.key;
+    l.key = function (k) { base.call(this, k === 'left' ? 'up' : k === 'right' ? 'down' : k); };
+    return l;
+  }
+  function tapItem() {
+    return {
+      label: '下棋方式', value: function () { return settings.tapMode === 'one' ? '點一下' : '點兩下'; },
+      change: function () { settings.tapMode = settings.tapMode === 'one' ? 'two' : 'one'; saveSettings(); },
+    };
+  }
+  function drawTapMode(c, l, k) {
+    var t = theme(), tm = now(), cw2 = 2800, chh = 1640, cx = (W - cw2) / 2, cy = (H - chh) / 2 + (1 - k) * 120;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,' + (0.6 * k) + ')'; c.fillRect(0, 0, W, H);
+    c.globalAlpha = k;
+    c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 80;
+    rrect(c, cx, cy, cw2, chh, 64); c.fillStyle = t.bg[0]; c.fill();
+    c.shadowBlur = 0; c.lineWidth = 6; c.strokeStyle = hexToRgba(t.accent, 0.5); c.stroke();
+    ZH.draw(c, '下棋的時候，要怎麼點？', W / 2, cy + 160, 104, t.text, { weight: 'bold', serif: true, align: 'center' });
+    ZH.draw(c, '選一個你喜歡的，以後也可以在「設定」裡改', W / 2, cy + 300, 58, t.sub, { weight: '500', align: 'center' });
+    var ow = 1220, oh = 1100, gap = 150, oy = cy + 420;
+    [0, 1].forEach(function (i) {
+      var ox = W / 2 - ow - gap / 2 + i * (ow + gap), on = l.index === i, two = i === 0;
+      hit(ox, oy, ow, oh, function () { l.index = i; Sound.select(); l.items[i].ok(); },
+        function () { if (l.index !== i) { l.index = i; Sound.tick(0, 0.04); } });
+      c.save();
+      if (on && t.glow) { c.shadowColor = t.accent; c.shadowBlur = 40; }
+      rrect(c, ox, oy, ow, oh, 56); c.fillStyle = on ? t.panelHi : t.panel; c.fill();
+      c.shadowBlur = 0;
+      if (on) { c.lineWidth = 9; c.strokeStyle = hexToRgba(t.accent, 0.65 + 0.35 * Math.sin(tm / 260)); c.stroke(); }
+      // A little board: the animation shows when the stone is really played.
+      var bs = 520, bx = ox + (ow - bs) / 2, by = oy + 70, cell = bs / 4;
+      rrect(c, bx, by, bs, bs, 30);
+      var gr = c.createLinearGradient(bx, by, bx + bs, by + bs);
+      gr.addColorStop(0, t.board[0]); gr.addColorStop(1, t.board[2]);
+      c.fillStyle = gr; c.fill();
+      c.strokeStyle = t.line; c.lineWidth = 5; c.beginPath();
+      for (var j = 1; j < 4; j++) {
+        c.moveTo(bx + cell * 0.5, by + j * cell); c.lineTo(bx + bs - cell * 0.5, by + j * cell);
+        c.moveTo(bx + j * cell, by + cell * 0.5); c.lineTo(bx + j * cell, by + bs - cell * 0.5);
+      }
+      c.stroke();
+      var ph = (tm % 2600) / 2600, sx = bx + bs / 2, sy = by + bs / 2, r = cell * 0.46;
+      var taps = two ? [0.22, 0.55] : [0.3];
+      taps.forEach(function (at) {
+        var d = ph - at;
+        if (d >= 0 && d < 0.25) {
+          c.save(); c.globalAlpha *= 1 - d / 0.25; c.strokeStyle = t.cursor; c.lineWidth = 10;
+          c.beginPath(); c.arc(sx, sy, r * (0.6 + d * 5), 0, 6.28); c.stroke(); c.restore();
+        }
+      });
+      var played = ph >= taps[taps.length - 1];
+      if (two && ph >= taps[0] && !played) drawStone(c, BLACK, sx, sy, r, 0.45, 0);
+      if (played) {
+        var dk = ease.outBack(clamp((ph - taps[taps.length - 1]) * 8, 0, 1));
+        drawStone(c, BLACK, sx, sy, r * dk, 1, 0);
+      }
+      ZH.draw(c, two ? '點兩下' : '點一下', ox + ow / 2, oy + 730, 100, on ? t.text : t.sub, { weight: '900', align: 'center' });
+      ZH.draw(c, two ? '第一下看位置，第二下才下' : '點一下，馬上就下好了', ox + ow / 2, oy + 870, 54, on ? t.text : t.sub, { weight: '500', align: 'center' });
+      ZH.draw(c, two ? '比較不會點錯' : '適合大一點的小朋友', ox + ow / 2, oy + 980, 52, t.accent, { weight: 'bold', align: 'center' });
+      c.restore();
+    });
+    c.restore();
+  }
+
   // ------------------------------------------------------- 進度備份碼
   // The progress is packed into a code (deflated JSON, base64url) inside a link
   // to the web version. Scanning the QR code on another device opens the web
@@ -3114,7 +3197,7 @@
     var skip = false;
     try { skip = sessionStorage.getItem('weiqi.skipSplash') === '1'; sessionStorage.removeItem('weiqi.skipSplash'); } catch (e) { /* ignore */ }
     if (/^#r=/.test(location.hash)) { skip = true; startRestore(location.hash.slice(3)); }
-    if (skip || /nosplash/.test(location.search)) { S.screen = 'menu'; buildMainMenu(/page=play/.test(location.search) ? 'play' : 'main'); menuT0 = now(); maybeAskInstall(); }
+    if (skip || /nosplash/.test(location.search)) { S.screen = 'menu'; buildMainMenu(/page=play/.test(location.search) ? 'play' : 'main'); menuT0 = now(); firstRunAsk(); }
     // Testing hooks (?demo=game shows a game in progress).
     var m = /demo=(\w+)/.exec(location.search);
     // ?ts=cats | chapters-C | levels-C-CH | puzzle-C-CH-L | win-C-CH-L | fail-C-CH-L (1-based), &all marks most levels solved.
