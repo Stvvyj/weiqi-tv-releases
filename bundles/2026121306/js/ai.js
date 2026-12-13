@@ -4,6 +4,7 @@
 
   function AiPool(komi) {
     this.komi = komi;
+    this.allowPass = true;
     this.n = Math.max(1, Math.min(4, (root.navigator && navigator.hardwareConcurrency) || 2));
     this.gen = 0;
     this.workers = [];
@@ -33,7 +34,8 @@
         setTimeout(function () {
           resolve(msgs.map(function (m) {
             var b = Go.Board.fromJSON(m.board);
-            if (m.cmd === 'search') return new Go.Mcts(m.komi, m.seed).search(b, m.playouts, m.millis);
+            if (m.cmd === 'search') return new Go.Mcts(m.komi, m.seed, m.allowPass).search(b, m.playouts, m.millis);
+            if (m.cmd === 'tsumego') return m.op === 'hint' ? { move: Tsumego.hint(m.spec, b) } : Tsumego.turn(m.spec, b);
             return Go.estimateScore(b, m.komi, m.playouts, m.seed);
           }));
         }, 30);
@@ -58,7 +60,7 @@
   AiPool.prototype._searchMsgs = function (board, playouts, millis) {
     var n = Math.max(1, this.workers.length), json = board.toJSON(), msgs = [];
     for (var i = 0; i < n; i++) {
-      msgs.push({ cmd: 'search', board: json, komi: this.komi, playouts: Math.ceil(playouts / n), millis: millis, seed: (Math.random() * 4294967295) >>> 0 });
+      msgs.push({ cmd: 'search', board: json, komi: this.komi, allowPass: this.allowPass, playouts: Math.ceil(playouts / n), millis: millis, seed: (Math.random() * 4294967295) >>> 0 });
     }
     return msgs;
   };
@@ -67,7 +69,7 @@
   AiPool.prototype.decide = function (board, difficulty, opponentPassed) {
     var self = this;
     var first = Promise.resolve(null);
-    if (opponentPassed && board.moveCount > 0) {
+    if (opponentPassed && board.moveCount > 0 && this.allowPass) {
       first = this.score(board, 150).then(function (est) {
         var lead = board.toMove === Go.BLACK ? est.score : -est.score;
         return lead > 0 ? { type: 'pass' } : null;
@@ -76,21 +78,28 @@
     return first.then(function (d) {
       if (d) return d;
       return self._run(self.workers, self._searchMsgs(board, difficulty.playouts, difficulty.millis))
-        .then(function (rs) { return Go.decide(board, rs, difficulty); });
+        .then(function (rs) { return Go.decide(board, rs, difficulty, null, self.allowPass); });
     });
   };
 
   AiPool.prototype.hint = function (board) {
+    var self = this;
     return this._run(this.workers, this._searchMsgs(board, 8000, 1500)).then(function (rs) {
-      var d = Go.decide(board, rs, { randomness: 0 });
+      var d = Go.decide(board, rs, { randomness: 0 }, null, self.allowPass);
       return d.type === 'play' ? d.point : Go.PASS;
     });
   };
 
   AiPool.prototype.score = function (board, playouts) {
     var ws = this.workers.length ? [this.workers[0]] : [];
-    var msg = { cmd: 'score', board: board.toJSON(), komi: this.komi, playouts: playouts || 400, seed: 777 };
+    var msg = { cmd: 'score', board: board.toJSON(), komi: this.komi, playouts: playouts || 400, seed: (Math.random() * 1e9) >>> 0 };
     return this._run(ws, [msg]).then(function (r) { return r[0]; });
+  };
+
+  /** Life-and-death solver on one worker. op: 'turn' (after black's move) or 'hint'. */
+  AiPool.prototype.tsumego = function (op, spec, board) {
+    var ws = this.workers.length ? [this.workers[0]] : [];
+    return this._run(ws, [{ cmd: 'tsumego', op: op, spec: spec, board: board.toJSON() }]).then(function (r) { return r[0]; });
   };
 
   root.AiPool = AiPool;

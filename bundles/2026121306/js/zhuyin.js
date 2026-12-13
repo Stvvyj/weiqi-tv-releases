@@ -12,8 +12,8 @@
   'use strict';
 
   var TONES = { 'ˊ': 1, 'ˇ': 1, 'ˋ': 1 };
-  var COL = 0.44;   // zhuyin column width, in units of the character size
-  var GAP = 0.06;   // space after each character
+  var COL = 0.58;   // zhuyin column width (symbols + tone mark), in units of the character size
+  var GAP = 0.12;   // space after each character
   var cache = {};
 
   function isHan(ch) { return /[㐀-鿿豈-﫿]/.test(ch); }
@@ -26,7 +26,7 @@
     while (i < text.length) {
       var matched = false;
       for (var len = 4; len >= 2 && !matched; len--) {
-        var w = text.substr(i, len), p = phrases[w];
+        var w = text.substr(i, len), p = w.length === len && phrases[w];
         if (p) {
           for (var k = 0; k < len; k++) out.push({ ch: w[k], zy: p[k] });
           i += len; matched = true;

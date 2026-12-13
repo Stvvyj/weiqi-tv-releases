@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121305,
+  "version": 2026121306,
   "minShell": 2,
-  "path": "bundles/2026121305/",
+  "path": "bundles/2026121306/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "10afff4f2353672d3bd146697af491cd849c4139f263aec13efd47c289408477",
+    "sha256": "8ac8714d8fb3108398346c0d7060ce1eea5344f1babc380ab40ca735dce7cf59",
     "size": 24
    },
    {
@@ -26,8 +26,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "8d8d0dcbd66cb6572c21f3ddbd5b7dc3be75055f4c5fd995f0e6242aea79a67f",
-    "size": 77755
+    "sha256": "b71db8a900c5d7d24450834ea39f85688a8d22282261b920a42e96316e2379e5",
+    "size": 79905
    },
    {
     "path": "js/audio.js",
@@ -46,27 +46,27 @@
    },
    {
     "path": "js/tsumego-data.js",
-    "sha256": "fdb463ba9ef796a7a7bb08fc9283356ae3d9ea52f211aa44f056f7a7526bff81",
-    "size": 20842
+    "sha256": "1dc4d9c36c9a3c2ac8dd56bfb393a00ec45e36ea3fcca917529eefc035e8ac06",
+    "size": 27243
    },
    {
     "path": "js/tsumego.js",
-    "sha256": "746f4111a0880eaebbe09f3a53da921ed2ec1c59fedb8e3aa340b961cc2f6a4d",
-    "size": 11627
+    "sha256": "c6767d1a85ab5e71aaec3f25ea569ac15d1104be83b7304d3099f4ac07df53f7",
+    "size": 12722
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "e9fa9c254bbbda5c2241124472dbc80e0a11e907290a2e8e3c2ea628e7000bb8",
-    "size": 4504
+    "sha256": "fe8734ff7111d52ab03d00c1bb6c95ba651d6e3dc6a62f3df17dda47bdd14100",
+    "size": 4792
    },
    {
     "path": "js/zhuyin.js",
-    "sha256": "f887e40789d04c9d70ba32078b5df188cf544d972b6bef70c553a4cc5df32f90",
-    "size": 4959
+    "sha256": "efcebdcd054398bc75531baf45bb92070c1f551dc35151dd01cfd55ca58370d8",
+    "size": 4981
    },
    {
     "path": "version.js",
-    "sha256": "0fe6b5e89762a4a753691794a96398b3eb955641f444b79cf288c85402adcb8c",
+    "sha256": "7af1ce01baa9a13be194c843ed0a79bff35ff138b674d85832f5b6d409ca687d",
     "size": 38
    }
   ]
