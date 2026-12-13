@@ -5,7 +5,7 @@
   // The progress is packed into a code (deflated JSON, base64url) inside a link
   // to the web version. Scanning the QR code on another device opens the web
   // version there, which asks before replacing its own progress.
-  var BACKUP_KEYS = { s: 'weiqi.settings', t: 'weiqi.tsumego', k: 'weiqi.stickers', r: 'weiqi.records', d: 'weiqi.daily' };
+  var BACKUP_KEYS = { s: 'weiqi.settings', t: 'weiqi.tsumego', k: 'weiqi.stickers', r: 'weiqi.records', d: 'weiqi.daily', u: 'weiqi.rush' };
 
   function packProgress() {
     var o = { v: 1 };

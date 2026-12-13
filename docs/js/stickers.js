@@ -38,6 +38,8 @@
     { id: 'wins10', e: '🦄', name: '獨角獸', how: '贏電腦 10 盤', bg: '#f0abfc' },
     { id: 'pvp10', e: '🧸', name: '小熊', how: '跟家人下完 10 盤棋', bg: '#e9b77c' },
     { id: 'compass', e: '🧭', name: '指南針', how: '「方向感」全部過關', bg: '#94a3b8' },
+    { id: 'rush5', e: '⚡', name: '閃電手', how: '吃子快打單局答對 5 題', bg: '#fde047' },
+    { id: 'rush12', e: '🦅', name: '極速王', how: '吃子快打單局答對 12 題', bg: '#f97316' },
   ];
 
   var stk = WQ.load('weiqi.stickers', null) || {};
@@ -83,6 +85,8 @@
       case 'compass':
         var cc = WQ.chapterByKey('dir');
         return !!cc && WQ.solvedIn(cc.levels) === cc.levels.length;
+      case 'rush5': return !!(WQ.rushStats && WQ.rushStats.best >= 5);
+      case 'rush12': return !!(WQ.rushStats && WQ.rushStats.best >= 12);
     }
     return false;
   }

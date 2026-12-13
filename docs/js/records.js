@@ -49,11 +49,12 @@
     }
     return null;
   }
-  /** Today's puzzle: from chapters the child can open, unsolved ones first. Fixed for the day. */
+  /** Today's puzzle: from chapters the child can open, review (~30%) or unsolved ones first. Fixed for the day. */
   function dailyPick() {
     var today = dayStr();
     if (daily.pick && daily.pick.d === today && findLevel(daily.pick.id)) return findLevel(daily.pick.id);
-    var open = [], fresh = [];
+    if (WQ.ensureNeedReview) WQ.ensureNeedReview();
+    var open = [], fresh = [], review = [], need = WQ.tsProgress.needReview || {};
     WQ.CATS.forEach(function (cat, ci) {
       cat.chapters.forEach(function (chap, h) {
         if (!WQ.chapUnlocked(ci, h)) return;
@@ -61,13 +62,16 @@
           if (lv.kind !== 'puzzle') return;
           var at = { cat: ci, ch: h, lv: l, id: lv.id };
           open.push(at);
+          if (need[lv.id]) review.push(at);
           if (!WQ.tsProgress.solved[lv.id]) fresh.push(at);
         });
       });
     });
-    var pool = fresh.length ? fresh.slice(0, 20) : open;
+    var n = dayNumber(today);
+    var preferReview = review.length > 0 && ((n * 31) % 10) < 3;
+    var pool = preferReview ? review : (fresh.length ? fresh.slice(0, 20) : open);
     if (!pool.length) return null;
-    var n = dayNumber(today), pick = pool[(n * 7919) % pool.length];
+    var pick = pool[(n * 7919) % pool.length];
     daily.pick = { d: today, id: pick.id };
     WQ.store('weiqi.daily', daily);
     return pick;
@@ -88,10 +92,10 @@
     WQ.store('weiqi.daily', daily);
     return true;
   }
-  /** Where 回到選關 goes: the level list, or the main menu after the daily puzzle. */
+  /** Where 回到選關 goes: the level list, the category screen (review book), or the main menu (daily). */
   function tsBack() {
     var ts = WQ.S.game.ts;
-    if (ts.daily) WQ.toMenu(); else WQ.openLevels(ts.cat, ts.ch, ts.lv);
+    if (ts.daily) WQ.toMenu(); else if (ts.reviewMode) WQ.openCats(); else WQ.openLevels(ts.cat, ts.ch, ts.lv);
   }
 
   // ---------------------------------------------------------- play time

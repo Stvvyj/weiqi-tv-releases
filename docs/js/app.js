@@ -155,7 +155,10 @@
       py: function (p) { return y + m + Math.floor(p / n) * cell; },
     };
   }
-  function gameGeom() { var n = S.game ? S.game.size : settings.size; return PORT ? boardGeom(n, 50, 430, 1340, true) : boardGeom(n, 150, 130, 1900, true); }
+  function gameGeom() {
+    var n = S.screen === 'rush' && S.rush && S.rush.board ? S.rush.board.size : (S.game ? S.game.size : settings.size);
+    return PORT ? boardGeom(n, 50, 430, 1340, true) : boardGeom(n, 150, 130, 1900, true);
+  }
   function menuGeom() { return PORT ? WQ.menuGeomP() : boardGeom(settings.size, 2060, 250, 1660, false); }
   var PANEL_X = 2250, PANEL_W = 1440;
 
@@ -367,7 +370,7 @@
   }
 
   function ensureBackground() {
-    var t = theme(), group = S.screen === 'game' || S.screen === 'review' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
+    var t = theme(), group = S.screen === 'game' || S.screen === 'review' || S.screen === 'rush' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
     var size = group === 'game' ? gameGeom().n : settings.size;
     var mg = group === 'menu' ? menuGeom() : null;
     var key = group + '|' + t.id + '|' + size + '|' + cw + 'x' + ch + '|' + W + 'x' + H + (mg ? '|' + Math.round(mg.S) + ',' + Math.round(mg.y) : '');
@@ -1022,11 +1025,12 @@
   }
 
   // ------------------------------------------------------ navigation
-  function clearPlay() { ai.cancel(); S.game = null; S.overlay = null; S.toast = null; S.result = null; S.thinking = false; }
+  function clearPlay() { ai.cancel(); S.game = null; S.rush = null; S.overlay = null; S.toast = null; S.result = null; S.thinking = false; }
   function openCats() {
     transition(function () {
       clearPlay();
       if (!S.tsSel) S.tsSel = { cat: 0, ch: 0, lv: 0 };
+      S.tsSel.top = null;
       S.screen = 'tsCats'; S.tsT0 = now();
     });
   }
@@ -1067,7 +1071,7 @@
     S.tsSel = { cat: cat, ch: ch, lv: lv };
     S.game = { size: item.size, human: BLACK, kyu: item.kyu || chap.kyu, rules: rules, moves: [], board: b,
       ts: { kind: kind, prob: item, chap: chap, cat: cat, ch: ch, lv: lv, state: 'play', t0: now(),
-        left: kind === 'puzzle' ? item.moves || null : null, page: 0, done: false, wrong: 0, num: 1, opt: 0, valT0: 0 } };
+        left: kind === 'puzzle' ? item.moves || null : null, page: 0, done: false, wrong: 0, usedHint: false, num: 1, opt: 0, valT0: 0 } };
     if (kind === 'mission') { ai.komi = rules.komi; ai.allowPass = true; KOMI = rules.komi; }
     var mid = b.point((item.size / 2) | 0, (item.size / 2) | 0);
     S.cursor = b.cells[mid] === EMPTY || kind !== 'puzzle' ? mid : item.target;
@@ -1092,7 +1096,12 @@
     var g = S.game;
     setTimeout(function () { if (S.game === g) Speech.say(levelSpeech()); }, delay || 0);
   }
-  function tsRetry() { var ts = S.game.ts, d = ts.daily; startLevel(ts.cat, ts.ch, ts.lv); if (d) S.game.ts.daily = true; }
+  function tsRetry() {
+    var ts = S.game.ts, d = ts.daily, rm = ts.reviewMode;
+    startLevel(ts.cat, ts.ch, ts.lv);
+    if (d) S.game.ts.daily = true;
+    if (rm) S.game.ts.reviewMode = true;
+  }
 
   // ------------------------------------------------------ puzzles
   function tsPlace() {
@@ -1125,6 +1134,7 @@
     S.overlay = null;
     if (!humansTurn()) return;
     var g = S.game, snap = g.board.copy();
+    g.ts.usedHint = true;
     S.thinking = true;
     ai.tsumego('hint', tsSpec(g.ts.prob, g.ts.left), snap).then(function (r) {
       if (S.game !== g) return;
@@ -1225,13 +1235,20 @@
   // ------------------------------------------------------ results
   function tsEnd(won) {
     var g = S.game, ts = g.ts, chs = CATS[ts.cat].chapters, wasUnlocked = chapUnlocked(ts.cat, ts.ch + 1);
+    if (WQ.ensureNeedReview) WQ.ensureNeedReview();
+    tsProgress.needReview = tsProgress.needReview || {};
     ts.state = won ? 'won' : 'lost';
     S.resultT0 = now();
     S.hint = null;
     if (won) {
       tsProgress.solved[ts.prob.id] = 1;
+      if (!ts.usedHint && ts.wrong === 0 && tsProgress.needReview[ts.prob.id]) {
+        delete tsProgress.needReview[ts.prob.id];
+        ts.clearedReview = true;
+      }
       store('weiqi.tsumego', tsProgress);
       if (ts.daily && WQ.dailySolved()) toast('每日一題完成！連續 ' + WQ.daily.streak + ' 天');
+      else if (ts.reviewMode && ts.clearedReview) toast('太棒了！這題學會了！');
       ts.newChapter = !wasUnlocked && ts.ch + 1 < chs.length && chapUnlocked(ts.cat, ts.ch + 1);
       var pieces = [];
       for (var i = 0; i < 70; i++) {
@@ -1245,6 +1262,7 @@
       WQ.checkStickers();
     } else {
       tsProgress.fail[ts.prob.id] = (tsProgress.fail[ts.prob.id] || 0) + 1;
+      tsProgress.needReview[ts.prob.id] = 1;
       store('weiqi.tsumego', tsProgress);
       Sound.lose();
       S.overlay = tsFailList();
@@ -1263,6 +1281,15 @@
       dl.kind = 'tsWin'; dl.side = true;
       return dl;
     }
+    if (ts.reviewMode) {
+      var leftN = WQ.reviewCount ? WQ.reviewCount() : 0;
+      var rItems = leftN > 0
+        ? [{ label: '下一道錯題（剩 ' + leftN + ' 題）', primary: true, ok: function () { WQ.nextReviewPuzzle(); } }, { label: '再玩一次', ok: function () { transition(tsRetry); } }, { label: '回到教學關卡', ok: openCats }]
+        : [{ label: '回到教學關卡', primary: true, ok: openCats }, { label: '再玩一次', ok: function () { transition(tsRetry); } }];
+      var rl = new List(rItems);
+      rl.kind = 'tsWin'; rl.side = true;
+      return rl;
+    }
     var last = ts.lv + 1 >= ts.chap.levels.length, chs = CATS[ts.cat].chapters;
     var nextLabel = !last ? (ts.kind === 'lesson' ? '下一課' : '下一關') : ts.ch + 1 < chs.length && chapUnlocked(ts.cat, ts.ch + 1) ? '下一章' : '回到選關';
     var items = [{ label: nextLabel, primary: true, ok: tsNext }, { label: '再玩一次', ok: function () { transition(tsRetry); } }];
@@ -1274,7 +1301,7 @@
   function tsFailList() {
     var ts = S.game.ts, items = [{ label: '再試一次', primary: true, ok: function () { transition(tsRetry); } }];
     if (ts.kind === 'puzzle') items.push({ label: '給我提示', ok: function () { tsRetry(); tsHint(); } });
-    items.push({ label: ts.daily ? '回到主畫面' : '回到選關', ok: function () { WQ.tsBack(); } });
+    items.push({ label: ts.daily ? '回到主畫面' : ts.reviewMode ? '回到教學關卡' : '回到選關', ok: function () { WQ.tsBack(); } });
     var l = new List(items);
     l.kind = 'tsFail'; l.side = true;
     return l;
@@ -1292,7 +1319,7 @@
       items.push(musicItem());
       items.push(soundItem());
     }
-    items.push({ label: ts.daily ? '回到主畫面' : '回到選關', ok: function () { WQ.tsBack(); } });
+    items.push({ label: ts.daily ? '回到主畫面' : ts.reviewMode ? '回到教學關卡' : '回到選關', ok: function () { WQ.tsBack(); } });
     items.push({ label: '回到主畫面', ok: toMenu });
     var l = new List(items);
     l.kind = 'game';
@@ -1379,15 +1406,16 @@
 
   function drawCats(c) {
     if (PORT) { WQ.drawCatsP(c); return; }
-    var t = theme(), sel = S.tsSel.cat;
+    var t = theme(), sel = S.tsSel.cat, topFocus = S.tsSel.top !== undefined && S.tsSel.top !== null;
     drawTsTitle(c, '教學關卡', '答對 ' + solvedIn(ALL_LEVELS) + ' / ' + ALL_LEVELS.length + ' 題');
     ZH.draw(c, '從「入門」開始，一步一步學圍棋！', 196, 470, 62, t.sub, { weight: '500' });
-    drawFocus(c, gridRect(sel, CAT_GRID));
+    if (WQ.drawCatsBar) WQ.drawCatsBar(c);
+    if (!topFocus) drawFocus(c, gridRect(sel, CAT_GRID));
     CATS.forEach(function (cat, i) {
       var rc = gridRect(i, CAT_GRID), cx = rc.x + rc.w / 2, lvs = catLevels(i), solved = solvedIn(lvs);
       c.save();
-      drawCardBg(c, rc, i === sel, i);
-      var bob = i === sel ? Math.sin(now() / 300) * 8 : 0, bs = 470;
+      drawCardBg(c, rc, !topFocus && i === sel, i);
+      var bob = !topFocus && i === sel ? Math.sin(now() / 300) * 8 : 0, bs = 470;
       drawMiniBoard(c, { size: 5, stones: cat.stones }, cx - bs / 2, rc.y + 80 + bob, bs);
       ZH.draw(c, cat.title, cx, rc.y + 700, cat.title.length > 3 ? 96 : 116, t.text, { weight: '900', serif: true, align: 'center' });
       var y = rc.y + 850;
@@ -1395,12 +1423,12 @@
         ZH.draw(c, ln, cx, y, 54, t.sub, { weight: '500', align: 'center' }); y += 104;
       });
       drawBar(c, rc.x + 90, rc.y + 1095, rc.w - 180, 34, lvs.length ? solved / lvs.length : 0);
-      ZH.draw(c, cat.chapters.length + ' 章　答對 ' + solved + ' / ' + lvs.length, cx, rc.y + 1200, 52, i === sel ? t.text : t.sub, { weight: 'bold', align: 'center' });
+      ZH.draw(c, cat.chapters.length + ' 章　答對 ' + solved + ' / ' + lvs.length, cx, rc.y + 1200, 52, !topFocus && i === sel ? t.text : t.sub, { weight: 'bold', align: 'center' });
       if (solved === lvs.length && lvs.length) drawCheck(c, rc.x + rc.w - 64, rc.y + 64, 36, t.accent);
       c.restore();
     });
     drawToast(c, W / 2, 1960, 'center');
-    gridHits(CATS.length, CAT_GRID, function () { return S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0 }; }, true);
+    gridHits(CATS.length, CAT_GRID, function () { return topFocus ? -1 : S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0, top: null }; }, true);
     drawKeyGuide(c, 210, 2040, [['arrows', '選擇'], ['OK', '進去'], ['返回', '回到主畫面']]);
   }
 
@@ -1514,9 +1542,19 @@
     var sel = S.tsSel;
     if (S.screen === 'tsCats') {
       if (k === 'back') { Sound.back(); toMenu(); return; }
+      var topFocus = sel.top !== undefined && sel.top !== null;
+      if (topFocus) {
+        if (k === 'down') { sel.top = null; Sound.tick(0, 0.06); return; }
+        if (k === 'left' || k === 'right') { sel.top = sel.top ? 0 : 1; Sound.tick(0, 0.06); return; }
+        if (k === 'ok') { if (sel.top === 0) WQ.openReviewBook(); else WQ.openRush(); return; }
+        return;
+      }
+      if (k === 'up' && (CAT_GRID.cols > 1 || sel.cat === 0)) {
+        sel.top = sel.cat >= 2 ? 1 : 0; Sound.tick(0, 0.06); return;
+      }
       if (k === 'ok') { Sound.select(); openChapters(sel.cat); return; }
       var nc = gridKey(k, sel.cat, CATS.length, CAT_GRID.cols);
-      if (nc !== sel.cat) S.tsSel = { cat: nc, ch: 0, lv: 0 };
+      if (nc !== sel.cat) S.tsSel = { cat: nc, ch: 0, lv: 0, top: null };
     } else if (S.screen === 'tsChapters') {
       if (k === 'back') { Sound.back(); transition(function () { S.screen = 'tsCats'; S.tsT0 = now(); }); return; }
       if (k === 'ok') {
@@ -1623,7 +1661,9 @@
   }
   function drawTsPanel(c) {
     var t = theme(), g = S.game, ts = g.ts, tm = now(), X = PANEL_X + 10, chap = ts.chap, it = ts.prob, head = levelHead(ts);
-    ZH.draw(c, (ts.daily ? '每日一題　' : CATS[ts.cat].title + '　') + chap.title, X, 215, 64, ts.daily ? t.accent : t.sub, { weight: ts.daily ? 'bold' : '500' });
+    var prefix = ts.daily ? '每日一題　' : ts.reviewMode ? '錯題本　' : CATS[ts.cat].title + '　';
+    var hiHead = ts.daily || ts.reviewMode;
+    ZH.draw(c, prefix + chap.title, X, 215, 64, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
     var rc = cardRect(), pulse = 0.5 + 0.5 * Math.sin(tm / 400);
     c.save();
     c.shadowColor = t.accent; c.shadowBlur = 30 + 30 * pulse;
@@ -2373,6 +2413,7 @@
     else if (S.screen === 'menu') drawMenu(ctx);
     else if (S.screen === 'game') drawGame(ctx);
     else if (S.screen === 'review') WQ.drawReview(ctx);
+    else if (S.screen === 'rush') WQ.drawRush(ctx);
     else if (S.screen === 'stickers') WQ.drawStickers(ctx);
     else if (S.screen === 'records') WQ.drawRecords(ctx);
     else if (S.screen === 'tsCats') drawCats(ctx);
@@ -2422,12 +2463,14 @@
       if (k === 'back') {
         if (S.overlay.kind === 'result') toMenu();
         else if (S.overlay.kind === 'tsWin' || S.overlay.kind === 'tsFail') WQ.tsBack();
+        else if (S.overlay.kind === 'rushResult') { S.overlay = null; openCats(); }
         else { var wasRules = S.overlay.kind === 'rules'; S.overlay = null; Sound.back(); if (wasRules && S.screen === 'menu' && menuPage === 'play') buildMainMenu(); }
         return;
       }
       S.overlay.key(k);
       return;
     }
+    if (S.screen === 'rush') { WQ.rushKey(k); return; }
     if (S.screen === 'menu') {
       if (k === 'back') {
         if (menuPage === 'play') { Sound.back(); buildMainMenu('main'); } else if (!IS_WEB) { S.overlay = exitList(); Sound.back(); }
@@ -2686,7 +2729,7 @@
     drawFocus: drawFocus, drawCardBg: drawCardBg, drawDots: drawDots, drawLock: drawLock, drawCheck: drawCheck,
     drawTsTitle: drawTsTitle, drawMiniBoard: drawMiniBoard, drawLevelTile: drawLevelTile,
     gridRect: gridRect, gridKey: gridKey, gridHits: gridHits,
-    clearPlay: clearPlay, startLevel: startLevel, toMenu: toMenu, openLevels: openLevels,
+    clearPlay: clearPlay, startLevel: startLevel, toMenu: toMenu, openCats: openCats, openLevels: openLevels,
     buildMainMenu: buildMainMenu, resultList: resultList, solvedIn: solvedIn, chapUnlocked: chapUnlocked,
     catLevels: catLevels, chapterByKey: chapterByKey, lvName: lvName, levelHead: levelHead,
     difficulty: difficulty, lessonAsking: lessonAsking, lessonPage: lessonPage, valueKey: valueKey,
@@ -2706,6 +2749,7 @@
     ensureSprites();
     resetParticles();
     restartDemo();
+    if (WQ.ensureNeedReview) WQ.ensureNeedReview();
     var skip = false;
     try { skip = sessionStorage.getItem('weiqi.skipSplash') === '1'; sessionStorage.removeItem('weiqi.skipSplash'); } catch (e) { /* ignore */ }
     if (/^#r=/.test(location.hash)) { skip = true; WQ.startRestore(location.hash.slice(3)); }
@@ -2717,7 +2761,7 @@
     if (tsm) {
       if (/all/.test(location.search)) ALL_LEVELS.forEach(function (p, i) { if (i % 3) tsProgress.solved[p.id] = 1; });
       var tcat = +(tsm[2] || 1) - 1, tch = +(tsm[3] || 1) - 1, tlv = +(tsm[4] || 1) - 1;
-      S.tsSel = { cat: tcat, ch: tch, lv: tlv }; S.tsT0 = now();
+      S.tsSel = { cat: tcat, ch: tch, lv: tlv, top: null }; S.tsT0 = now();
       if (tsm[1] === 'cats') S.screen = 'tsCats';
       else if (tsm[1] === 'chapters') S.screen = 'tsChapters';
       else if (tsm[1] === 'levels') S.screen = 'tsLevels';
@@ -2728,21 +2772,30 @@
       }
     }
     if (m) {
-      var isCap = m[1] === 'cap', isLibs = m[1] === 'libs';
-      var sz = isCap || isLibs ? 9 : 13;
-      var moves = [], b = new Go.Board(sz);
-      var seq = sz === 9
-        ? [[4, 4], [4, 3], [3, 3], [5, 3], [3, 4], [4, 5], [5, 4], [3, 5], [5, 5], [2, 4], [2, 3], [4, 2]]
-        : [[9, 3], [3, 9], [9, 9], [3, 3], [9, 6], [6, 9], [2, 5], [4, 2], [10, 7], [7, 3], [3, 7], [5, 9], [8, 10], [10, 10], [6, 6], [2, 2], [10, 4], [5, 4], [4, 4], [3, 4]];
-      seq.forEach(function (s) { var p = b.point(s[0], s[1]); if (b.play(p)) moves.push(p); });
-      var demoRules = { allowPass: true, autoJudge: 'end', komi: 7.5, handicap: 0, winMode: isCap ? 'cap3' : 'score', atariAssist: isLibs ? 'libs' : 'atari' };
-      enterGame({ size: sz, human: BLACK, kyu: 25, rules: demoRules, moves: moves, pvp: m[1] === 'pvp' });
-      if (m[1] === 'review') { S.result = { title: '黑棋贏了！', detail: '黑棋贏 5.5 目', est: null, won: true, reason: '' }; WQ.openReview(); }
-      if (m[1] === 'rules') { S.screen = 'menu'; buildMainMenu('play'); S.overlay = rulesList(); }
-      S.blackProb = 0.58; S.blackProbShown = 0.58;
-      if (m[1] === 'menu') S.overlay = gameMenu();
-      if (m[1] === 'result') {
-        ai.score(S.game.board, 200).then(function (est) { endWith(true, '黑棋贏 ' + Math.abs(est.score) + ' 目', est, '下完了，系統自動算輸贏', est.winner); });
+      if (m[1] === 'rush') {
+        WQ.openRush();
+        if (S.fade) { S.fade.action(); S.fade = null; }
+      } else if (m[1] === 'catsfail') {
+        tsProgress.needReview = tsProgress.needReview || {};
+        ALL_LEVELS.slice(0, 3).forEach(function (lv) { tsProgress.fail[lv.id] = 2; tsProgress.needReview[lv.id] = 1; });
+        S.tsSel = { cat: 0, ch: 0, lv: 0, top: null }; S.tsT0 = now(); S.screen = 'tsCats';
+      } else {
+        var isCap = m[1] === 'cap', isLibs = m[1] === 'libs';
+        var sz = isCap || isLibs ? 9 : 13;
+        var moves = [], b = new Go.Board(sz);
+        var seq = sz === 9
+          ? [[4, 4], [4, 3], [3, 3], [5, 3], [3, 4], [4, 5], [5, 4], [3, 5], [5, 5], [2, 4], [2, 3], [4, 2]]
+          : [[9, 3], [3, 9], [9, 9], [3, 3], [9, 6], [6, 9], [2, 5], [4, 2], [10, 7], [7, 3], [3, 7], [5, 9], [8, 10], [10, 10], [6, 6], [2, 2], [10, 4], [5, 4], [4, 4], [3, 4]];
+        seq.forEach(function (s) { var p = b.point(s[0], s[1]); if (b.play(p)) moves.push(p); });
+        var demoRules = { allowPass: true, autoJudge: 'end', komi: 7.5, handicap: 0, winMode: isCap ? 'cap3' : 'score', atariAssist: isLibs ? 'libs' : 'atari' };
+        enterGame({ size: sz, human: BLACK, kyu: 25, rules: demoRules, moves: moves, pvp: m[1] === 'pvp' });
+        if (m[1] === 'review') { S.result = { title: '黑棋贏了！', detail: '黑棋贏 5.5 目', est: null, won: true, reason: '' }; WQ.openReview(); }
+        if (m[1] === 'rules') { S.screen = 'menu'; buildMainMenu('play'); S.overlay = rulesList(); }
+        S.blackProb = 0.58; S.blackProbShown = 0.58;
+        if (m[1] === 'menu') S.overlay = gameMenu();
+        if (m[1] === 'result') {
+          ai.score(S.game.board, 200).then(function (est) { endWith(true, '黑棋贏 ' + Math.abs(est.score) + ' 目', est, '下完了，系統自動算輸贏', est.winner); });
+        }
       }
     }
     WQ.checkStickers(true); // progress from before stickers existed, without pop-ups

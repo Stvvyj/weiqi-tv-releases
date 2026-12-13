@@ -17,16 +17,16 @@
     WQ.W = w; WQ.H = h; WQ.PORT = port;
     WQ.PANEL_X = port ? PM : 2250; WQ.PANEL_W = port ? PW : 1440;
     if (port) {
-      var top = 650, avail = h - top - 300;
-      setGrid(WQ.CAT_GRID, PM, top, 1, PW, Math.min(520, Math.floor(avail / 4) - 40), 0, 40);
-      setGrid(WQ.CHAPTER_GRID, PM, top, 1, PW, Math.min(260, Math.floor(avail / 9) - 26), 0, 26);
-      setGrid(WQ.LEVEL_GRID, PM, top, 3, 410, Math.min(540, Math.floor(avail / 4) - 36), 35, 36);
-      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(270, Math.floor((h - 560 - 560) / 8) - 18), 24, 18);
+      var top = 685, avail = h - top - 290;
+      setGrid(WQ.CAT_GRID, PM, top, 1, PW, Math.min(500, Math.floor(avail / 4) - 34), 0, 34);
+      setGrid(WQ.CHAPTER_GRID, PM, 650, 1, PW, Math.min(260, Math.floor((h - 650 - 300) / 9) - 26), 0, 26);
+      setGrid(WQ.LEVEL_GRID, PM, 650, 3, 410, Math.min(540, Math.floor((h - 650 - 300) / 4) - 36), 35, 36);
+      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(240, Math.floor((h - 560 - 520) / 9) - 14), 24, 14);
     } else {
       setGrid(WQ.CAT_GRID, 190, 560, 4, 815, 1290, 66, 0);
       setGrid(WQ.CHAPTER_GRID, 190, 560, 4, 815, 300, 66, 46);
       setGrid(WQ.LEVEL_GRID, 190, 560, 5, 640, 600, 65, 70);
-      setGrid(WQ.STK_GRID, 190, 510, 8, 398, 300, 34, 22);
+      setGrid(WQ.STK_GRID, 190, 510, 8, 398, 240, 34, 18);
     }
     WQ.focusBox = null; WQ.S.recScroll = 0;
     WQ.resetParticles();
@@ -181,7 +181,9 @@
   function drawTsPanelP(c) {
     var t = WQ.theme(), S = WQ.S, g = S.game, ts = g.ts, tm = WQ.now(), chap = ts.chap, it = ts.prob, head = WQ.levelHead(ts);
     var W = WQ.W, H = WQ.H, CATS = WQ.CATS;
-    drawFit(c, (ts.daily ? '每日一題　' : CATS[ts.cat].title + '　') + chap.title, PM, 92, 56, PW, ts.daily ? t.accent : t.sub, { weight: ts.daily ? 'bold' : '500' });
+    var prefix = ts.daily ? '每日一題　' : ts.reviewMode ? '錯題本　' : CATS[ts.cat].title + '　';
+    var hiHead = ts.daily || ts.reviewMode;
+    drawFit(c, prefix + chap.title, PM, 92, 56, PW, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
     var rc = WQ.cardRect(), pulse = 0.5 + 0.5 * Math.sin(tm / 400);
     c.save();
     c.shadowColor = t.accent; c.shadowBlur = 24 + 24 * pulse;
@@ -365,25 +367,27 @@
   // ---- lesson selection
   function drawCatsP(c) {
     var t = WQ.theme(), S = WQ.S, CATS = WQ.CATS, CAT_GRID = WQ.CAT_GRID, sel = S.tsSel.cat;
+    var topFocus = S.tsSel.top !== undefined && S.tsSel.top !== null;
     drawTsTitleP(c, '教學關卡', '答對 ' + WQ.solvedIn(WQ.ALL_LEVELS) + ' / ' + WQ.ALL_LEVELS.length + ' 題');
     drawIntro(c, '從「入門」開始，一步一步學圍棋！');
-    WQ.drawFocus(c, WQ.gridRect(sel, CAT_GRID));
+    if (WQ.drawCatsBar) WQ.drawCatsBar(c);
+    if (!topFocus) WQ.drawFocus(c, WQ.gridRect(sel, CAT_GRID));
     CATS.forEach(function (cat, i) {
       var rc = WQ.gridRect(i, CAT_GRID), lvs = WQ.catLevels(i), solved = WQ.solvedIn(lvs), bs = rc.h - 90, tx = rc.x + bs + 100, tw = rc.x + rc.w - 50 - tx;
       c.save();
-      WQ.drawCardBg(c, rc, i === sel, i);
-      var bob = i === sel ? Math.sin(WQ.now() / 300) * 6 : 0;
+      WQ.drawCardBg(c, rc, !topFocus && i === sel, i);
+      var bob = !topFocus && i === sel ? Math.sin(WQ.now() / 300) * 6 : 0;
       WQ.drawMiniBoard(c, { size: 5, stones: cat.stones }, rc.x + 45, rc.y + 45 + bob, bs);
       drawFit(c, cat.title, tx, rc.y + rc.h * 0.2, 88, tw, t.text, { weight: '900', serif: true });
       var y = rc.y + rc.h * 0.44;
       WQ.wrapText(c, cat.sub, tw, 46, { weight: '500' }).slice(0, 2).forEach(function (ln) { ZH.draw(c, ln, tx, y, 46, t.sub, { weight: '500' }); y += 78; });
       WQ.drawBar(c, tx, rc.y + rc.h - 70, tw - 300, 28, lvs.length ? solved / lvs.length : 0);
-      ZH.draw(c, solved + ' / ' + lvs.length, rc.x + rc.w - 50, rc.y + rc.h - 56, 46, i === sel ? t.text : t.sub, { weight: 'bold', align: 'right' });
+      ZH.draw(c, solved + ' / ' + lvs.length, rc.x + rc.w - 50, rc.y + rc.h - 56, 46, !topFocus && i === sel ? t.text : t.sub, { weight: 'bold', align: 'right' });
       if (solved === lvs.length && lvs.length) WQ.drawCheck(c, rc.x + rc.w - 56, rc.y + 56, 30, t.accent);
       c.restore();
     });
     WQ.drawToast(c);
-    WQ.gridHits(CATS.length, CAT_GRID, function () { return S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0 }; }, true);
+    WQ.gridHits(CATS.length, CAT_GRID, function () { return topFocus ? -1 : S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0, top: null }; }, true);
     WQ.drawKeyGuide(c, 0, 0, [['arrows', '選擇'], ['OK', '進去'], ['返回', '回到主畫面']]);
   }
   function drawChaptersP(c) {

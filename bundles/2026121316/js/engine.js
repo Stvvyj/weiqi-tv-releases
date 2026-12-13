@@ -176,7 +176,6 @@
     for (var i = 0; i < ns.length; i++) {
       var n = ns[i];
       if (cells[n] === opp && this.liberties(n, 1) === 0) {
-        this.liberties(n);
         for (var j = 0; j < this._gsize; j++) {
           var s = this._group[j];
           cells[s] = EMPTY; capPoint = s;
