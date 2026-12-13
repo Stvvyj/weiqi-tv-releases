@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121313,
+  "version": 2026121314,
   "minShell": 2,
-  "path": "bundles/2026121313/",
+  "path": "bundles/2026121314/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "5f332477c4e0f0a3c6633e620209b4ba6a0bc0aa15f2be07c3afdccfddc61f2b",
+    "sha256": "b3465c219757ac5ed7427748d9541b703ba057bcef855882fc5cb426e817a0cf",
     "size": 24
    },
    {
@@ -41,8 +41,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "c341b10a94b0ddad3b60601b4f6539f985123c4600680979cf88e3cd910d24c6",
-    "size": 207557
+    "sha256": "c468888211a26968c692660d1c7517f15ca79e0a32580ca1161034e4376e23e1",
+    "size": 207648
    },
    {
     "path": "js/audio.js",
@@ -51,8 +51,8 @@
    },
    {
     "path": "js/engine.js",
-    "sha256": "bb47581135adab67909b02d1d6b7b5f8e7cd8167313a6278b4934b5c801a6ab0",
-    "size": 31772
+    "sha256": "040ff5517b7fdec2996d050e91ad26a46e1d167066c3e84414f8445c76840534",
+    "size": 31745
    },
    {
     "path": "js/lessons-data.js",
@@ -76,8 +76,8 @@
    },
    {
     "path": "js/tsumego.js",
-    "sha256": "db8606404ba8829da1fd27b4b31257edef4b7e4853ce5fe15a370330ca8b78aa",
-    "size": 18037
+    "sha256": "c72a55a3d149e331546a547b50f7e5e5d9ae03142b7215d2654315b2d6d6a75f",
+    "size": 18109
    },
    {
     "path": "js/zhuyin-data.js",
@@ -96,7 +96,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "2eadb25e4cc8935d81a4d6ce4f4584dc2146b51b2beb804427b79ba5e4b03840",
+    "sha256": "9a63879285607190a956e1c25580656528d88e656050023aa28cfdeb6d5644c0",
     "size": 38
    }
   ]

@@ -608,7 +608,7 @@
           applyMove(PASS);
           toast(S.game.rules.allowPass ? '電腦跳過了，你也跳過就結束' : '電腦沒有地方下了');
         } else {
-          endWith(true, '電腦認輸了', null);
+          endWith(true, '電腦認輸了', null, '', S.game.human);
           return;
         }
         if (S.game.board.isOver()) finish(); else if (d.type === 'play') autoJudge(function () {});
@@ -2902,7 +2902,6 @@
         case 'left': if (x > 0) { S.cursor -= 1; Sound.tick(); } break;
         case 'right': if (x < n - 1) { S.cursor += 1; Sound.tick(); } break;
         case 'ok': place(); break;
-        case 'back': case 'menu': S.overlay = S.game.ts ? tsMenu() : gameMenu(); Sound.select(); break;
       }
     }
   }
@@ -3096,7 +3095,7 @@
   function packProgress() {
     var o = { v: 1 };
     Object.keys(BACKUP_KEYS).forEach(function (k) { var v = load(BACKUP_KEYS[k], null); if (v) o[k] = v; });
-    if (o.r && o.r.recent) { o.r = JSON.parse(JSON.stringify(o.r)); o.r.recent = o.r.recent.slice(-10); }
+    if (o.r && o.r.recent) { o.r = JSON.parse(JSON.stringify(o.r)); o.r.recent = o.r.recent.slice(0, 10); }
     return JSON.stringify(o);
   }
   function b64url(bytes) {
@@ -3171,7 +3170,11 @@
     S.overlay = l;
   }
   function applyRestore(o) {
-    Object.keys(BACKUP_KEYS).forEach(function (k) { if (o[k]) store(BACKUP_KEYS[k], o[k]); });
+    Object.keys(BACKUP_KEYS).forEach(function (k) {
+      if (o[k]) store(BACKUP_KEYS[k], o[k]);
+      else try { localStorage.removeItem(BACKUP_KEYS[k]); } catch (e) { /* ignore */ }
+    });
+    try { localStorage.removeItem('weiqi.game'); } catch (e) { /* ignore */ }
     try { sessionStorage.setItem('weiqi.skipSplash', '1'); } catch (e) { /* ignore */ }
     location.replace(location.pathname + location.search);
   }
