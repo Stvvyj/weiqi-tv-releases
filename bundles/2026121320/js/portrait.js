@@ -17,16 +17,16 @@
     WQ.W = w; WQ.H = h; WQ.PORT = port;
     WQ.PANEL_X = port ? PM : 2250; WQ.PANEL_W = port ? PW : 1440;
     if (port) {
-      var top = 650, avail = h - top - 300;
-      setGrid(WQ.CAT_GRID, PM, top, 1, PW, Math.min(520, Math.floor(avail / 4) - 40), 0, 40);
-      setGrid(WQ.CHAPTER_GRID, PM, top, 1, PW, Math.min(260, Math.floor(avail / 9) - 26), 0, 26);
-      setGrid(WQ.LEVEL_GRID, PM, top, 3, 410, Math.min(540, Math.floor(avail / 4) - 36), 35, 36);
-      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(270, Math.floor((h - 560 - 560) / 8) - 18), 24, 18);
+      var top = 685, avail = h - top - 290;
+      setGrid(WQ.CAT_GRID, PM, top, 1, PW, Math.min(500, Math.floor(avail / 4) - 34), 0, 34);
+      setGrid(WQ.CHAPTER_GRID, PM, 650, 1, PW, Math.min(260, Math.floor((h - 650 - 300) / 9) - 26), 0, 26);
+      setGrid(WQ.LEVEL_GRID, PM, 650, 3, 410, Math.min(540, Math.floor((h - 650 - 300) / 4) - 36), 35, 36);
+      setGrid(WQ.STK_GRID, PM, 560, 4, 307, Math.min(220, Math.floor((h - 560 - 520) / 10) - 12), 24, 12);
     } else {
       setGrid(WQ.CAT_GRID, 190, 560, 4, 815, 1290, 66, 0);
       setGrid(WQ.CHAPTER_GRID, 190, 560, 4, 815, 300, 66, 46);
       setGrid(WQ.LEVEL_GRID, 190, 560, 5, 640, 600, 65, 70);
-      setGrid(WQ.STK_GRID, 190, 510, 8, 398, 300, 34, 22);
+      setGrid(WQ.STK_GRID, 190, 510, 8, 398, 240, 34, 18);
     }
     WQ.focusBox = null; WQ.S.recScroll = 0;
     WQ.resetParticles();
@@ -65,6 +65,7 @@
     ZH.draw(c, how, PM + 4, 335, 56, t.sub, { weight: '500' });
     c.fillStyle = t.accent; c.fillRect(PM + 4, 395, 240 * intro, 8);
     c.restore();
+    if (main && WQ.drawProfilePill) WQ.drawProfilePill(c);
     var L = menuListP(), g = WQ.menuGeom(), demo = WQ.demo;
     if (g.S >= 400) {
       WQ.updateDemo();
@@ -111,8 +112,9 @@
     var t = WQ.theme(), S = WQ.S, game = S.game, b = game.board, tm = WQ.now();
     var capGoal = WQ.captureGoal ? WQ.captureGoal(game.rules) : 0;
     var head = game.ts ? '小對局任務　' + WQ.lvName('mission', game.ts.lv) + '　電腦 ' + WQ.difficulty().label
-      : game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
-    drawFit(c, head, PM, 92, 56, PW, t.sub, { weight: '500' });
+      : (game.isRank ? '升等挑戰　' : game.isPractice ? '覆盤試下　' : '') + game.size + ' 路　' + (game.pvp ? '兩個人下' : '電腦 ' + WQ.difficulty().label) + (capGoal ? '　先吃 ' + capGoal + ' 顆' : '');
+    var hiHead = !!(game.isPractice || game.isRank);
+    drawFit(c, head, PM, 92, 56, PW, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
     [BLACK, WHITE].forEach(function (color) {
       var rc = WQ.cardRect(color), active = b.toMove === color && !S.result, human = color === game.human;
       c.save();
@@ -152,9 +154,11 @@
           : b.toMove === game.human ? '輪到你了' : '';
     statusLineP(c, status, Y + 70);
     var rl = game.rules, capGoal = WQ.captureGoal ? WQ.captureGoal(rl) : 0;
-    var info = '第 ' + b.moveCount + ' 手　' + (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目')) + (rl.handicap ? '　讓 ' + rl.handicap + ' 子' : '');
+    var info = game.isRank ? '第 ' + b.moveCount + ' 手　貼目 7.5'
+      : '第 ' + b.moveCount + ' 手　' + (capGoal ? '吃子棋' : (rl.komi ? '貼目 ' + rl.komi : '不貼目')) + (rl.handicap ? '　讓 ' + rl.handicap + ' 子' : '');
     ZH.draw(c, info, W - PM, Y + 80, 48, t.sub, { weight: '500', align: 'right' });
     if (game.ts) WQ.drawMissionBox(c, PM + 10);
+    else if (game.isRank && WQ.drawRankBox) WQ.drawRankBox(c, PM + 10);
     else if (capGoal) {
       var bx0 = PM, by0 = Y + 210, bw0 = PW;
       ZH.draw(c, '目標：先吃 ' + capGoal + ' 顆就贏', bx0, by0, 56, t.accent, { weight: 'bold' });
@@ -181,7 +185,9 @@
   function drawTsPanelP(c) {
     var t = WQ.theme(), S = WQ.S, g = S.game, ts = g.ts, tm = WQ.now(), chap = ts.chap, it = ts.prob, head = WQ.levelHead(ts);
     var W = WQ.W, H = WQ.H, CATS = WQ.CATS;
-    drawFit(c, (ts.daily ? '每日一題　' : CATS[ts.cat].title + '　') + chap.title, PM, 92, 56, PW, ts.daily ? t.accent : t.sub, { weight: ts.daily ? 'bold' : '500' });
+    var prefix = ts.daily ? '每日一題　' : ts.reviewMode ? '錯題本　' : CATS[ts.cat].title + '　';
+    var hiHead = ts.daily || ts.reviewMode;
+    drawFit(c, prefix + chap.title, PM, 92, 56, PW, hiHead ? t.accent : t.sub, { weight: hiHead ? 'bold' : '500' });
     var rc = WQ.cardRect(), pulse = 0.5 + 0.5 * Math.sin(tm / 400);
     c.save();
     c.shadowColor = t.accent; c.shadowBlur = 24 + 24 * pulse;
@@ -321,7 +327,7 @@
       } else if (verdict === 'best') ZH.draw(c, '好棋！跟電腦想的一樣', PM, vy, 72, t.accent, { weight: 'bold' });
       else ZH.draw(c, '這一手還不錯', PM, vy, 68, t.text, { weight: 'bold' });
     }
-    var gx = PM, gy = Y + 300, gw = PW, gh = Math.max(180, Math.min(320, H - 560 - gy)), N = rv.moves.length;
+    var gx = PM, gy = Y + 275, gw = PW, gh = Math.max(140, Math.min(240, H - 680 - gy)), N = rv.moves.length;
     ZH.draw(c, '黑棋的機會', gx, gy - 46, 50, t.sub, { weight: '500' });
     c.save();
     WQ.rrect(c, gx, gy, gw, gh, 28); c.fillStyle = t.panel; c.fill(); c.clip();
@@ -348,42 +354,58 @@
     c.strokeStyle = t.text; c.lineWidth = 5;
     c.beginPath(); c.moveTo(px(rv.idx), gy); c.lineTo(px(rv.idx), gy + gh); c.stroke();
     c.restore();
-    var ty = gy + gh + 75;
+    var ty = gy + gh + 68;
     if (rv.done <= N) {
       var pk = rv.done / (N + 1);
       ZH.draw(c, '電腦分析中 ' + Math.round(pk * 100) + '%', gx, ty, 48, t.sub, { weight: '500' });
-      WQ.drawBar(c, gx + 470, ty - 14, gw - 470, 28, pk);
+      WQ.drawBar(c, gx + 560, ty - 14, gw - 560, 28, pk);
     } else {
       var bads = 0;
       for (j = 0; j < N; j++) if (WQ.rvVerdict(rv, j) === 'bad') bads++;
       drawFit(c, bads ? '紅點是要注意的棋，共 ' + bads + ' 手' : '分析完了，沒有很差的棋，好棒！', gx, ty, 48, PW, t.sub, { weight: '500' });
     }
+    // Action buttons: 從這裡試下 + 匯出 SGF (web).
+    var btns = [{ label: '從這裡試下', accent: true, ok: function () { WQ.practiceFromReview(); } }];
+    if (WQ.IS_WEB) btns.push({ label: '匯出 SGF', accent: false, ok: function () { WQ.exportSgf(rv); } });
+    var by = ty + 62, bh = 128, bgap = 32, bw = (gw - bgap * (btns.length - 1)) / btns.length;
+    btns.forEach(function (bt, bi) {
+      var bx = gx + bi * (bw + bgap);
+      c.save();
+      WQ.rrect(c, bx, by, bw, bh, 36);
+      c.fillStyle = bt.accent ? WQ.hexToRgba(t.accent, 0.2) : t.panel; c.fill();
+      c.lineWidth = 4; c.strokeStyle = WQ.hexToRgba(bt.accent ? t.accent : t.sub, 0.6); c.stroke();
+      drawFit(c, bt.label, bx + bw / 2, by + bh / 2, 54, bw - 40, bt.accent ? t.text : t.sub, { weight: 'bold', align: 'center' });
+      c.restore();
+      WQ.hit(bx, by, bw, bh, bt.ok);
+    });
     WQ.drawToast(c);
-    WQ.drawKeyGuide(c, 0, 0, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '結束']]);
+    WQ.drawKeyGuide(c, 0, 0, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '選單']]);
   }
 
   // ---- lesson selection
   function drawCatsP(c) {
     var t = WQ.theme(), S = WQ.S, CATS = WQ.CATS, CAT_GRID = WQ.CAT_GRID, sel = S.tsSel.cat;
+    var topFocus = S.tsSel.top !== undefined && S.tsSel.top !== null;
     drawTsTitleP(c, '教學關卡', '答對 ' + WQ.solvedIn(WQ.ALL_LEVELS) + ' / ' + WQ.ALL_LEVELS.length + ' 題');
     drawIntro(c, '從「入門」開始，一步一步學圍棋！');
-    WQ.drawFocus(c, WQ.gridRect(sel, CAT_GRID));
+    if (WQ.drawCatsBar) WQ.drawCatsBar(c);
+    if (!topFocus) WQ.drawFocus(c, WQ.gridRect(sel, CAT_GRID));
     CATS.forEach(function (cat, i) {
       var rc = WQ.gridRect(i, CAT_GRID), lvs = WQ.catLevels(i), solved = WQ.solvedIn(lvs), bs = rc.h - 90, tx = rc.x + bs + 100, tw = rc.x + rc.w - 50 - tx;
       c.save();
-      WQ.drawCardBg(c, rc, i === sel, i);
-      var bob = i === sel ? Math.sin(WQ.now() / 300) * 6 : 0;
+      WQ.drawCardBg(c, rc, !topFocus && i === sel, i);
+      var bob = !topFocus && i === sel ? Math.sin(WQ.now() / 300) * 6 : 0;
       WQ.drawMiniBoard(c, { size: 5, stones: cat.stones }, rc.x + 45, rc.y + 45 + bob, bs);
       drawFit(c, cat.title, tx, rc.y + rc.h * 0.2, 88, tw, t.text, { weight: '900', serif: true });
       var y = rc.y + rc.h * 0.44;
       WQ.wrapText(c, cat.sub, tw, 46, { weight: '500' }).slice(0, 2).forEach(function (ln) { ZH.draw(c, ln, tx, y, 46, t.sub, { weight: '500' }); y += 78; });
       WQ.drawBar(c, tx, rc.y + rc.h - 70, tw - 300, 28, lvs.length ? solved / lvs.length : 0);
-      ZH.draw(c, solved + ' / ' + lvs.length, rc.x + rc.w - 50, rc.y + rc.h - 56, 46, i === sel ? t.text : t.sub, { weight: 'bold', align: 'right' });
+      ZH.draw(c, solved + ' / ' + lvs.length, rc.x + rc.w - 50, rc.y + rc.h - 56, 46, !topFocus && i === sel ? t.text : t.sub, { weight: 'bold', align: 'right' });
       if (solved === lvs.length && lvs.length) WQ.drawCheck(c, rc.x + rc.w - 56, rc.y + 56, 30, t.accent);
       c.restore();
     });
     WQ.drawToast(c);
-    WQ.gridHits(CATS.length, CAT_GRID, function () { return S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0 }; }, true);
+    WQ.gridHits(CATS.length, CAT_GRID, function () { return topFocus ? -1 : S.tsSel.cat; }, function (i) { S.tsSel = { cat: i, ch: 0, lv: 0, top: null }; }, true);
     WQ.drawKeyGuide(c, 0, 0, [['arrows', '選擇'], ['OK', '進去'], ['返回', '回到主畫面']]);
   }
   function drawChaptersP(c) {
@@ -443,6 +465,35 @@
       c.restore();
     });
     y += 600;
+    // Rank certification growth section.
+    if (WQ.rank) {
+      var rk = WQ.rank;
+      ZH.draw(c, '棋力成長紀錄', L, y, 54, t.sub, { weight: '500' });
+      y += 66;
+      c.save();
+      WQ.rrect(c, L, y, PW, 220, 36); c.fillStyle = t.panelHi; c.fill();
+      c.lineWidth = 5; c.strokeStyle = WQ.hexToRgba('#f5c542', 0.65); c.stroke();
+      WQ.drawStarBadge(c, L + 96, y + 110, 68, rk.currentKyu + ' 級');
+      drawFit(c, '目前認證：' + rk.currentKyu + ' 級', L + 190, y + 72, 54, 730, t.text, { weight: 'bold' });
+      drawFit(c, WQ.rankStatusText(), L + 190, y + 150, 44, 730, t.accent, { weight: 'bold' });
+      var bx2 = L + PW - 340, by2 = y + 54, bw2 = 316, bh2 = 112;
+      WQ.rrect(c, bx2, by2, bw2, bh2, 32); c.fillStyle = WQ.hexToRgba(t.accent, 0.22); c.fill();
+      c.lineWidth = 4; c.strokeStyle = t.accent; c.stroke();
+      drawFit(c, '升等挑戰', bx2 + bw2 / 2, by2 + bh2 / 2, 46, bw2 - 28, t.text, { weight: 'bold', align: 'center' });
+      c.restore();
+      var rsy = by2 - sc, rTop = Math.max(0, rsy), rBot = Math.min(viewH, rsy + bh2);
+      if (rBot > rTop) WQ.hit(bx2, rTop, bw2, rBot - rTop, function () { Sound.select(); WQ.startRankGame(); });
+      y += 242;
+      (rk.history || []).slice(0, 4).forEach(function (h, i) {
+        WQ.rrect(c, L, y, PW, 92, 26); c.fillStyle = i % 2 ? t.panel : WQ.hexToRgba(t.sub, 0.08); c.fill();
+        WQ.drawStarBadge(c, L + 44, y + 46, 24, '');
+        ZH.draw(c, h.d || '', L + 92, y + 48, 40, t.sub, { weight: '500' });
+        drawFit(c, '升等認證：' + h.kyu + ' 級', L + 410, y + 48, 44, 560, t.text, { weight: 'bold' });
+        ZH.draw(c, '升等成功 ★', L + PW - 24, y + 48, 40, '#f5c542', { weight: 'bold', align: 'right' });
+        y += 106;
+      });
+      y += 45;
+    }
     ZH.draw(c, '跟每個級數的電腦下過的棋', L, y, 54, t.sub, { weight: '500' });
     var ks = Object.keys(rec.kyu).map(Number).sort(function (a, b) { return b - a; });
     if (ks.length > 6) ks = ks.slice(ks.length - 6);
@@ -457,6 +508,33 @@
       WQ.drawBar(c, L + 880, y - 15, PW - 920, 30, row[0] ? row[1] / row[0] : 0);
       y += 120;
     });
+    // Recent saved games (tap to review).
+    var logs = WQ.gamesLog || [];
+    y += 40;
+    ZH.draw(c, logs.length ? '最近棋譜（點一下看覆盤）' : '最近棋譜', L, y, 54, t.sub, { weight: '500' });
+    y += 110;
+    if (!logs.length) {
+      ZH.draw(c, '下完一盤，這裡就會保存棋譜', L, y, 52, WQ.hexToRgba(t.sub, 0.8), { weight: '500' });
+      y += 110;
+    } else {
+      logs.slice(0, 8).forEach(function (g, i) {
+        var rowTop = y - 52, rowH = 112;
+        WQ.rrect(c, L, rowTop, PW, rowH, 28); c.fillStyle = i % 2 ? t.panel : WQ.hexToRgba(t.sub, 0.08); c.fill();
+        var dt = (g.d || '').slice(5), opp = g.pvp ? '兩個人下' : g.kyu + ' 級', out = WQ.gameLogOutcome(g);
+        ZH.draw(c, dt, L + 24, y + 4, 40, t.sub, { weight: '500' });
+        drawFit(c, g.size + '路・' + opp, L + 165, y + 4, 44, 440, t.text, { weight: 'bold' });
+        ZH.draw(c, g.moves.length + '手', L + 625, y + 4, 40, t.sub, { weight: '500' });
+        drawFit(c, out.text, L + 785, y + 4, 44, 240, out.win ? t.accent : t.text, { weight: 'bold' });
+        ZH.draw(c, '看覆盤 ▸', L + PW - 24, y + 4, 40, t.accent, { weight: 'bold', align: 'right' });
+        var sy = rowTop - sc, visTop = Math.max(0, sy), visBot = Math.min(viewH, sy + rowH);
+        if (visBot > visTop) {
+          (function (entry) {
+            WQ.hit(L, visTop, PW, visBot - visTop, function () { Sound.select(); WQ.openReview(entry); });
+          })(g);
+        }
+        y += 126;
+      });
+    }
     // Learning report (for grown-ups).
     y += 40;
     var top = y;

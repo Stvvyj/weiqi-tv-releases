@@ -1,12 +1,12 @@
 {
  "bundle": {
-  "version": 2026121319,
+  "version": 2026121320,
   "minShell": 2,
-  "path": "bundles/2026121319/",
+  "path": "bundles/2026121320/",
   "files": [
    {
     "path": "bundle.json",
-    "sha256": "042da246349329985ff3301fe662e305e5adedba8d01a3264d9e8dec9a690974",
+    "sha256": "eaae6189cdc1c6ae8ccbb38e4a186f03b6b7c37969f1033759f4f0b6b6ce401e",
     "size": 24
    },
    {
@@ -26,8 +26,8 @@
    },
    {
     "path": "index.html",
-    "sha256": "7ab2f35162194446f298b8c1e512219830b8f0965a74d6768f28ce6ad6e8e570",
-    "size": 1902
+    "sha256": "bad30ee8760fd55a879efc1549597dd6d430df17611dc4ff9492168e46159ef1",
+    "size": 1940
    },
    {
     "path": "js/ai-worker.js",
@@ -41,8 +41,8 @@
    },
    {
     "path": "js/app.js",
-    "sha256": "f33eab56a96b0b6d897cb3c2e1f4ea241d57e09ad678195af141eec2feab5780",
-    "size": 154635
+    "sha256": "d74584ae3722f5fb8a831347e6f872142d41ce2b2850a43c7653d2c53ad06f94",
+    "size": 155899
    },
    {
     "path": "js/audio.js",
@@ -61,8 +61,8 @@
    },
    {
     "path": "js/lessons-data.js",
-    "sha256": "6699c5bb103b73d27c196fdf06df8351b5defc54aca65c9805f3d262f11ce1ae",
-    "size": 21816
+    "sha256": "c76d9721f8dfbd571f5e08b567df9f4b58ebbdbaf9512b1631887211d566aed1",
+    "size": 34615
    },
    {
     "path": "js/portrait.js",
@@ -96,8 +96,13 @@
    },
    {
     "path": "js/review.js",
-    "sha256": "77b6ec815a5dd2a05d2719d9d8390563da305437d7cd32156c7b1ba39e28fec6",
-    "size": 15994
+    "sha256": "b3e12f0dd87cf198841e71a2a3d8b55b92dc40bca802a148eecd4ecef13c6aa2",
+    "size": 16115
+   },
+   {
+    "path": "js/sandbox.js",
+    "sha256": "bf57a37948b848acbed99842693a263ac06e73b49ce99b8f2c645b1d53e795b5",
+    "size": 19598
    },
    {
     "path": "js/stickers.js",
@@ -121,8 +126,8 @@
    },
    {
     "path": "js/zhuyin-data.js",
-    "sha256": "b0b7e690983496ab13a078d9dc0beb75086fb44c851cbc67cf133e8d34da5cbb",
-    "size": 10423
+    "sha256": "72044a4900af28943631449d192159f29b4e897539a71984e9eff21435656f94",
+    "size": 12307
    },
    {
     "path": "js/zhuyin.js",
@@ -136,7 +141,7 @@
    },
    {
     "path": "version.js",
-    "sha256": "190f2d1059a90e0715cb7a8db2e791d1c5d53dae734d6b1dfc89135897a06886",
+    "sha256": "7554954a38506d8edf60595e115dbc716a7e13ac9f7a3dc435feab89b93a7a8a",
     "size": 38
    }
   ]

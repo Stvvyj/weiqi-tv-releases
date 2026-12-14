@@ -184,7 +184,9 @@
     };
   }
   function gameGeom() {
-    var n = S.screen === 'rush' && S.rush && S.rush.board ? S.rush.board.size : (S.game ? S.game.size : settings.size);
+    var n = S.screen === 'rush' && S.rush && S.rush.board ? S.rush.board.size
+      : S.screen === 'sandbox' && S.sandbox && S.sandbox.board ? S.sandbox.board.size
+        : (S.game ? S.game.size : settings.size);
     return PORT ? boardGeom(n, 50, 430, 1340, true) : boardGeom(n, 150, 130, 1900, true);
   }
   function menuGeom() { return PORT ? WQ.menuGeomP() : boardGeom(settings.size, 2060, 250, 1660, false); }
@@ -398,7 +400,7 @@
   }
 
   function ensureBackground() {
-    var t = theme(), group = S.screen === 'game' || S.screen === 'review' || S.screen === 'rush' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
+    var t = theme(), group = S.screen === 'game' || S.screen === 'review' || S.screen === 'rush' || S.screen === 'sandbox' ? 'game' : S.screen === 'menu' || S.screen === 'splash' ? 'menu' : 'plain';
     var size = group === 'game' ? gameGeom().n : settings.size;
     var mg = group === 'menu' ? menuGeom() : null;
     var key = group + '|' + t.id + '|' + size + '|' + cw + 'x' + ch + '|' + W + 'x' + H + (mg ? '|' + Math.round(mg.S) + ',' + Math.round(mg.y) : '');
@@ -508,17 +510,24 @@
   function toast(text) { S.toast = { text: text, t0: now() }; }
 
   // ------------------------------------------------------------ game
-  function replay(size, moves, handicap) {
+  function replay(size, moves, handicap, setupStones, setupToMove) {
     var b = new Go.Board(size);
-    var hc = Go.handicapPoints(size, handicap || 0);
-    if (hc.length) { hc.forEach(function (p) { b.setup(p, BLACK); }); b.setToMove(WHITE); }
+    if (setupStones && setupStones.length === b.area) {
+      for (var p = 0; p < b.area; p++) { var col = +setupStones[p]; if (col) b.setup(p, col); }
+      b.setToMove(setupToMove || BLACK);
+    } else {
+      var hc = Go.handicapPoints(size, handicap || 0);
+      if (hc.length) { hc.forEach(function (q) { b.setup(q, BLACK); }); b.setToMove(WHITE); }
+    }
     for (var i = 0; i < moves.length; i++) b.play(moves[i]);
     b.lastCaptured = [];
     return b;
   }
   function saveGame() {
     if (!S.game || S.game.ts || S.game.isPractice) return; // puzzles and practice branches are not saved
-    store('weiqi.game', { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp, isRank: !!S.game.isRank });
+    var o = { size: S.game.size, human: S.game.human, kyu: S.game.kyu, rules: S.game.rules, moves: S.game.moves, finished: !!S.result, pvp: !!S.game.pvp, isRank: !!S.game.isRank };
+    if (S.game.setupStones) { o.setupStones = S.game.setupStones; o.setupToMove = S.game.setupToMove; }
+    store('weiqi.game', o);
   }
   function savedGame() {
     var g = load('weiqi.game', null);
@@ -535,7 +544,11 @@
     Object.keys(DEFAULT_RULES).forEach(function (k) { rules[k] = g.rules && g.rules[k] !== undefined ? g.rules[k] : DEFAULT_RULES[k]; });
     var kyu = typeof g.kyu === 'number' ? g.kyu : OLD_DIFF_KYU[g.diff] || 25;
     S.returnRv = null;
-    S.game = { size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(), board: replay(g.size, g.moves, rules.handicap), pvp: !!g.pvp, isRank: !!g.isRank };
+    S.game = {
+      size: g.size, human: g.human, kyu: kyu, rules: rules, moves: g.moves.slice(),
+      board: replay(g.size, g.moves, rules.handicap, g.setupStones, g.setupToMove),
+      pvp: !!g.pvp, isRank: !!g.isRank, setupStones: g.setupStones || null, setupToMove: g.setupToMove || BLACK,
+    };
     ai.komi = rules.komi;
     ai.allowPass = captureGoal(rules) ? false : rules.allowPass;
     KOMI = rules.komi;
@@ -784,8 +797,8 @@
     g.ending = false;
     if (!moves.length) return;
     if (g.pvp) moves.pop();
-    else do { moves.pop(); } while (moves.length && replay(g.size, moves, g.rules.handicap).toMove !== g.human);
-    g.board = replay(g.size, moves, g.rules.handicap);
+    else do { moves.pop(); } while (moves.length && replay(g.size, moves, g.rules.handicap, g.setupStones, g.setupToMove).toMove !== g.human);
+    g.board = replay(g.size, moves, g.rules.handicap, g.setupStones, g.setupToMove);
     S.drops = []; S.ripples = []; S.flyers = [];
     saveGame();
     toast('退回一步了');
@@ -856,6 +869,7 @@
     }
     var cap = captureGoal(settings.rules);
     items.push({ label: cap ? '規則設定（吃 ' + cap + ' 顆）' : '規則設定', ok: function () { S.overlay = rulesList(); } });
+    if (WQ.openSandbox) items.push({ label: '自由擺棋（圍棋白板）', ok: function () { WQ.openSandbox(); } });
     mainMenu = new List(items, mainMenu ? Math.min(mainMenu.index, items.length - 1) : 0);
   }
   function themeItem() {
@@ -1064,7 +1078,7 @@
     { title: '死活', sub: '做出兩個眼，或破掉白棋的眼', stones: '00000' + '00000' + '22222' + '11111' + '10101',
       chapters: ['做兩個眼', '破眼殺棋', '真眼假眼', '~假眼殺棋', '四格的眼', '五格的眼', '眼裡有子', '雙活', '挑戰題'] },
     { title: '數地和下棋', sub: '學會數地，再跟電腦下棋', stones: '01200' + '01200' + '01120' + '00120' + '00120',
-      chapters: ['@territory', '@mission', '@dir'] },
+      chapters: ['@territory', '@mission', '@dir', '~@corner', '~@shape', '~@endgame'] },
   ];
   var CATS = COURSE_DEF.map(function (d) {
     var chs = [];
@@ -1128,7 +1142,7 @@
   }
 
   // ------------------------------------------------------ navigation
-  function clearPlay() { ai.cancel(); S.game = null; S.rush = null; S.overlay = null; S.toast = null; S.result = null; S.thinking = false; }
+  function clearPlay() { ai.cancel(); S.game = null; S.rush = null; S.sandbox = null; S.overlay = null; S.toast = null; S.result = null; S.thinking = false; }
   function openCats() {
     transition(function () {
       clearPlay();
@@ -1555,7 +1569,7 @@
       } else {
         drawLock(c, sx, sy + 10, 96, t.sub);
       }
-      ZH.draw(c, chap.title, tx, rc.y + 78, chap.title.length > 5 ? 54 : 62, t.text, { weight: 'bold' });
+      WQ.drawFit(c, chap.title, tx, rc.y + 78, chap.title.length > 5 ? 54 : 62, rc.x + rc.w - 44 - tx, t.text, { weight: 'bold' });
       ZH.draw(c, '約 ' + chap.kyu + ' 級', tx, rc.y + 168, 48, t.sub, { weight: '500' });
       drawDots(c, tx + 14 + (total - 1) * 12 * 2.9 / 2, rc.y + 246, total, function (k) { return k < solved; }, 12);
       if (open && solved === total) drawCheck(c, rc.x + rc.w - 56, rc.y + 56, 32, t.accent);
@@ -1777,7 +1791,7 @@
     drawStone(c, head.color, rc.x + 170, rc.y + rc.h / 2, 96 * iconS, 1, 0);
     c.save(); c.strokeStyle = t.accent; c.lineWidth = 10; c.globalAlpha = 0.55 + 0.45 * pulse;
     c.beginPath(); c.arc(rc.x + 170, rc.y + rc.h / 2, 120 + 6 * pulse, 0, 6.28); c.stroke(); c.restore();
-    ZH.draw(c, head.text, rc.x + 340, rc.y + 135, head.text.length > 5 ? 100 : 120, t.text, { weight: 'bold' });
+    WQ.drawFit(c, head.text, rc.x + 340, rc.y + 135, head.text.length > 5 ? 100 : 120, rc.w - 380, t.text, { weight: 'bold' });
     var lw = ZH.draw(c, lvName(ts.kind, ts.lv), rc.x + 340, rc.y + 280, 72, t.accent, { weight: 'bold' });
     ZH.draw(c, '約 ' + (it.kyu || chap.kyu) + ' 級', rc.x + 340 + lw + 60, rc.y + 280, 60, t.sub, { weight: '500' });
 
@@ -2523,6 +2537,7 @@
     else if (S.screen === 'game') drawGame(ctx);
     else if (S.screen === 'review') WQ.drawReview(ctx);
     else if (S.screen === 'rush') WQ.drawRush(ctx);
+    else if (S.screen === 'sandbox') WQ.drawSandbox(ctx);
     else if (S.screen === 'stickers') WQ.drawStickers(ctx);
     else if (S.screen === 'records') WQ.drawRecords(ctx);
     else if (S.screen === 'tsCats') drawCats(ctx);
@@ -2582,6 +2597,7 @@
     }
     if (S.screen === 'review') { WQ.reviewKey(k); return; }
     if (S.screen === 'rush') { WQ.rushKey(k); return; }
+    if (S.screen === 'sandbox') { WQ.sandboxKey(k); return; }
     if (S.screen === 'menu') {
       if (k === 'back') {
         if (menuPage === 'play') { Sound.back(); buildMainMenu('main'); } else if (!IS_WEB) { S.overlay = exitList(); Sound.back(); }
@@ -2890,6 +2906,10 @@
       if (m[1] === 'rush') {
         WQ.openRush();
         if (S.fade) { S.fade.action(); S.fade = null; }
+      } else if (m[1] === 'sandbox') {
+        WQ.openSandbox(9);
+        if (S.fade) { S.fade.action(); S.fade = null; }
+        [[2, 2], [6, 2], [2, 6], [6, 6], [4, 4], [4, 2]].forEach(function (pt2) { WQ.sandboxAct(S.sandbox.board.point(pt2[0], pt2[1])); });
       } else if (m[1] === 'catsfail') {
         tsProgress.needReview = tsProgress.needReview || {};
         ALL_LEVELS.slice(0, 3).forEach(function (lv) { tsProgress.fail[lv.id] = 2; tsProgress.needReview[lv.id] = 1; });

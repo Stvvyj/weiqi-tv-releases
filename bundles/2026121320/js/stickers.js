@@ -38,12 +38,25 @@
     { id: 'wins10', e: '🦄', name: '獨角獸', how: '贏電腦 10 盤', bg: '#f0abfc' },
     { id: 'pvp10', e: '🧸', name: '小熊', how: '跟家人下完 10 盤棋', bg: '#e9b77c' },
     { id: 'compass', e: '🧭', name: '指南針', how: '「方向感」全部過關', bg: '#94a3b8' },
+    { id: 'rush5', e: '⚡', name: '閃電手', how: '吃子快打單局答對 5 題', bg: '#fde047' },
+    { id: 'rush12', e: '🦅', name: '極速王', how: '吃子快打單局答對 12 題', bg: '#f97316' },
+    { id: 'rank1', e: '🎖️', name: '升等星', how: '第一次升等成功', bg: '#fbbf24' },
+    { id: 'rank25', e: '🥉', name: '銅牌棋士', how: '升等認證到 25 級', bg: '#d97706' },
+    { id: 'rank20', e: '🥈', name: '銀牌棋士', how: '升等認證到 20 級', bg: '#94a3b8' },
+    { id: 'rank15', e: '🥇', name: '金牌棋士', how: '升等認證到 15 級', bg: '#facc15' },
+    { id: 'rank10', e: '💎', name: '十級高手', how: '升等認證到 10 級', bg: '#38bdf8' },
   ];
 
-  var stk = WQ.load('weiqi.stickers', null) || {};
-  stk.got = stk.got || {};
-  ['games', 'wins', 'pvp', 'reviews', 'maxCaps'].forEach(function (k) { stk[k] = stk[k] || 0; });
-  stk.bestKyu = stk.bestKyu || 99; stk.winSizes = stk.winSizes || {};
+  var stk = {};
+  function reloadStickers() {
+    var d = WQ.load('weiqi.stickers', null) || {};
+    Object.keys(stk).forEach(function (k) { delete stk[k]; });
+    stk.got = d.got || {};
+    ['games', 'wins', 'pvp', 'reviews', 'maxCaps'].forEach(function (k) { stk[k] = d[k] || 0; });
+    stk.bestKyu = d.bestKyu || 99;
+    stk.winSizes = d.winSizes || {};
+  }
+  reloadStickers();
 
   function stickerCount() { return STICKERS.filter(function (s) { return stk.got[s.id]; }).length; }
 
@@ -83,6 +96,13 @@
       case 'compass':
         var cc = WQ.chapterByKey('dir');
         return !!cc && WQ.solvedIn(cc.levels) === cc.levels.length;
+      case 'rush5': return !!(WQ.rushStats && WQ.rushStats.best >= 5);
+      case 'rush12': return !!(WQ.rushStats && WQ.rushStats.best >= 12);
+      case 'rank1': return !!(WQ.rank && WQ.rank.currentKyu <= 29);
+      case 'rank25': return !!(WQ.rank && WQ.rank.currentKyu <= 25);
+      case 'rank20': return !!(WQ.rank && WQ.rank.currentKyu <= 20);
+      case 'rank15': return !!(WQ.rank && WQ.rank.currentKyu <= 15);
+      case 'rank10': return !!(WQ.rank && WQ.rank.currentKyu <= 10);
     }
     return false;
   }
@@ -110,12 +130,12 @@
 
   function stickerShowing() { return WQ.S.stickerPop && WQ.now() >= WQ.S.stickerPop.t0; }
 
-  /** Called once per finished game (not missions). */
-  function recordGame(winner) {
+  /** Called once per finished game (not missions or practice). */
+  function recordGame(winner, detail) {
     var g = WQ.S.game;
-    if (!g || g.counted) return;
+    if (!g || g.counted || g.isPractice) return;
     g.counted = true;
-    WQ.recordResult(g, winner);
+    WQ.recordResult(g, winner, detail);
     stk.games++;
     var b = g.board, caps = g.pvp ? Math.max(b.capB, b.capW) : g.human === BLACK ? b.capB : b.capW;
     stk.maxCaps = Math.max(stk.maxCaps, caps);
@@ -126,6 +146,7 @@
       stk.winSizes[g.size] = 1;
     }
     WQ.store('weiqi.stickers', stk);
+    if (g.isRank && WQ.recordRankResult) WQ.recordRankResult(winner === g.human);
     checkStickers();
   }
 
@@ -229,6 +250,7 @@
 
   WQ.STICKERS = STICKERS;
   WQ.stk = stk;
+  WQ.reloadStickers = reloadStickers;
   WQ.STK_GRID = STK_GRID;
   WQ.stickerCount = stickerCount;
   WQ.stickerEarned = stickerEarned;

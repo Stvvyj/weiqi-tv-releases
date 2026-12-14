@@ -1,22 +1,87 @@
-/* Post-game AI review (覆盤). */
+/* Post-game AI review (覆盤), practice branching (從這裡試下), and SGF export (匯出 SGF). */
 (function (WQ) {
   'use strict';
   var BLACK = Go.BLACK, WHITE = Go.WHITE, EMPTY = Go.EMPTY, PASS = Go.PASS;
 
-  // Steps through a finished game. In the background the computer looks at
-  // every position; a move that loses a lot of winning chances is marked
-  // "不太好" with the computer's choice shown beside it.
   var COORD_LETTERS = 'ABCDEFGHJKLMNOPQRST';
+  var SGF_LETTERS = 'abcdefghijklmnopqrs';
   function pointName(n, p) { return COORD_LETTERS.charAt(p % n) + (n - Math.floor(p / n)); }
+  function sgfPoint(n, p) {
+    if (p === PASS || p < 0) return '';
+    return SGF_LETTERS.charAt(p % n) + SGF_LETTERS.charAt((p / n) | 0);
+  }
+  function sgfEsc(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\]/g, '\\]'); }
 
-  function openReview() {
-    var S = WQ.S, g = S.game;
-    if (!g || !g.moves.length) { WQ.toast('還沒有下棋喔'); return; }
+  /** Builds a standard FF[4] SGF string from a review object. */
+  function buildSgf(rv) {
+    var n = rv.size, hc = rv.handicap || 0, komi = rv.komi !== undefined ? rv.komi : 7.5;
+    var pb = rv.pvp ? 'Black' : (rv.human === BLACK ? 'Player' : 'AI ' + (rv.kyu || 25) + 'k');
+    var pw = rv.pvp ? 'White' : (rv.human === WHITE ? 'Player' : 'AI ' + (rv.kyu || 25) + 'k');
+    var out = '(;GM[1]FF[4]CA[UTF-8]AP[WeiqiTV]SZ[' + n + ']KM[' + komi + ']';
+    out += 'PB[' + sgfEsc(pb) + ']PW[' + sgfEsc(pw) + ']';
+    if (rv.d) out += 'DT[' + sgfEsc(rv.d) + ']';
+    if (rv.detail) out += 'RE[' + sgfEsc(rv.detail) + ']';
+    if (hc >= 2) {
+      var pts = Go.handicapPoints(n, hc);
+      if (pts.length) {
+        out += 'HA[' + pts.length + ']AB';
+        pts.forEach(function (p) { out += '[' + sgfPoint(n, p) + ']'; });
+      }
+    }
+    var toBlack = !(hc >= 2);
+    for (var i = 0; i < rv.moves.length; i++) {
+      out += ';' + (toBlack ? 'B' : 'W') + '[' + sgfPoint(n, rv.moves[i]) + ']';
+      toBlack = !toBlack;
+    }
+    return out + ')';
+  }
+
+  function exportSgf(rv) {
+    rv = rv || WQ.S.rv;
+    if (!rv || !rv.moves || !rv.moves.length) { WQ.toast('沒有棋譜可以匯出'); return; }
+    var sgf = buildSgf(rv);
+    var fname = 'weiqi-' + (rv.d || WQ.dayStr()) + '-' + rv.size + 'x' + rv.size + '.sgf';
+    var downloaded = false;
+    try {
+      var blob = new Blob([sgf], { type: 'application/x-go-sgf;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      downloaded = true;
+    } catch (e) { /* fallback to clipboard */ }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(sgf).catch(function () { /* ignore */ });
+    }
+    WQ.toast(downloaded ? '棋譜 SGF 下載好了！' : '棋譜 SGF 複製好了！');
+  }
+
+  function openReview(saved) {
+    var S = WQ.S, src = saved || S.game;
+    if (!src || !src.moves || !src.moves.length) { WQ.toast('還沒有下棋喔'); return; }
     WQ.ai.cancel();
     WQ.stk.reviews++; WQ.store('weiqi.stickers', WQ.stk);
+    var rules = src.rules || {};
     var rv = {
-      moves: g.moves.slice(), size: g.size, handicap: g.rules.handicap || 0, human: g.human, pvp: !!g.pvp,
-      idx: g.moves.length, W: [], best: [], done: 0, auto: false, next: 0, t0: WQ.now(),
+      moves: src.moves.slice(),
+      size: src.size,
+      handicap: saved ? (saved.handicap || 0) : (rules.handicap || 0),
+      komi: saved ? (saved.komi !== undefined ? saved.komi : 7.5) : (rules.komi !== undefined ? rules.komi : 7.5),
+      winMode: saved ? (saved.winMode || 'score') : (rules.winMode || 'score'),
+      kyu: src.kyu || WQ.settings.kyu,
+      human: src.human || BLACK,
+      pvp: !!src.pvp,
+      d: saved ? saved.d : WQ.dayStr(),
+      detail: saved ? saved.detail : (S.result ? S.result.detail : ''),
+      from: saved ? 'records' : 'game',
+      origGame: saved ? null : S.game,
+      origResult: saved ? null : S.result,
+      setupStones: src.setupStones || null,
+      setupToMove: src.setupToMove || BLACK,
+      idx: src.moves.length, W: [], best: [], done: 0, auto: false, next: 0, t0: WQ.now(),
     };
     WQ.transition(function () {
       S.overlay = null; S.toast = null;
@@ -26,7 +91,7 @@
     WQ.checkStickers();
   }
 
-  function rvBoard(rv, i) { return WQ.replay(rv.size, rv.moves.slice(0, i), rv.handicap); }
+  function rvBoard(rv, i) { return WQ.replay(rv.size, rv.moves.slice(0, i), rv.handicap, rv.setupStones, rv.setupToMove); }
 
   function rvAnalyse(rv, i) {
     var S = WQ.S;
@@ -34,7 +99,7 @@
     var b = rvBoard(rv, i), n = rv.size;
     var playouts = n <= 9 ? 1500 : n <= 13 ? 1800 : 2200, millis = n <= 9 ? 500 : n <= 13 ? 800 : 1100;
     WQ.ai.analyse(b, playouts, millis).then(function (r) {
-      if (S.rv !== rv) return;
+      if (S.rv !== rv || S.screen !== 'review') return;
       rv.W[i] = r.winRate; rv.best[i] = r.point; rv.done = i + 1;
       rvAnalyse(rv, i + 1);
     }).catch(function () { /* cancelled */ });
@@ -75,11 +140,76 @@
     WQ.toast(dir > 0 ? '後面沒有要注意的棋了' : '前面沒有要注意的棋了');
   }
 
+  function exitReview() {
+    var S = WQ.S, rv = S.rv;
+    Sound.back(); WQ.ai.cancel();
+    S.overlay = null;
+    if (rv && rv.from === 'records') {
+      WQ.transition(function () { S.rv = null; S.screen = 'records'; S.tsT0 = WQ.now(); });
+      return;
+    }
+    WQ.transition(function () {
+      if (rv && rv.origGame) S.game = rv.origGame;
+      if (rv && rv.origResult) S.result = rv.origResult;
+      S.screen = 'game'; S.rv = null;
+      S.overlay = S.result ? WQ.resultList() : null;
+      if (S.overlay) S.overlay.t0 = WQ.now();
+    });
+  }
+
+  /** Launches a practice branch from the current review position (before a bad move if stopped on one). */
+  function practiceFromReview() {
+    var S = WQ.S, rv = S.rv;
+    if (!rv) return;
+    rv.auto = false;
+    S.overlay = null;
+    WQ.ai.cancel();
+    var startIdx = rv.idx, hintPt = null;
+    if (rv.idx > 0 && rvVerdict(rv, rv.idx - 1) === 'bad') {
+      startIdx = rv.idx - 1;
+      var alt = rv.best[startIdx];
+      if (alt !== undefined && alt !== PASS) hintPt = alt;
+    }
+    Sound.select();
+    WQ.transition(function () { WQ.enterPractice(rv, startIdx, hintPt); });
+  }
+
+  /** Returns from a practice branch back to the saved review state. */
+  function returnToReview() {
+    var S = WQ.S, rv = S.returnRv;
+    if (!rv) { WQ.toMenu(); return; }
+    WQ.ai.cancel();
+    S.thinking = false; S.overlay = null; S.result = null; S.hint = null;
+    Sound.back();
+    WQ.transition(function () {
+      S.returnRv = null;
+      S.game = rv.origGame || null;
+      S.result = rv.origResult || null;
+      S.rv = rv; S.screen = 'review'; S.tsT0 = WQ.now();
+      if (rv.done <= rv.moves.length) rvAnalyse(rv, rv.done);
+    });
+  }
+
+  function reviewMenu() {
+    var S = WQ.S, rv = S.rv;
+    if (rv) rv.auto = false;
+    var items = [
+      { label: '繼續看覆盤', primary: true, ok: function () { S.overlay = null; } },
+      { label: '從這裡試下', ok: practiceFromReview },
+    ];
+    if (WQ.IS_WEB) items.push({ label: '匯出 SGF 棋譜', ok: function () { S.overlay = null; exportSgf(rv); } });
+    items.push({ label: '結束覆盤', ok: exitReview });
+    var l = new WQ.List(items);
+    l.kind = 'reviewMenu';
+    l.title = '覆盤選單';
+    return l;
+  }
+
   function reviewKey(k) {
     var S = WQ.S, rv = S.rv;
-    if (k === 'back') {
-      Sound.back(); WQ.ai.cancel();
-      WQ.transition(function () { S.screen = 'game'; S.rv = null; S.overlay = S.result ? WQ.resultList() : null; if (S.overlay) S.overlay.t0 = WQ.now(); });
+    if (k === 'back' || k === 'menu') {
+      S.overlay = reviewMenu();
+      Sound.select();
       return;
     }
     if (k === 'ok') { rv.auto = !rv.auto; if (rv.auto && rv.idx >= rv.moves.length) rv.idx = 0; rv.next = WQ.now() + 300; Sound.select(); return; }
@@ -93,7 +223,7 @@
   function drawReview(c) {
     var t = WQ.theme(), S = WQ.S, rv = S.rv, tm = WQ.now(), g = WQ.gameGeom(), r = g.cell * 0.48, n = rv.size;
     var PANEL_X = WQ.PANEL_X, PANEL_W = WQ.PANEL_W, X = PANEL_X + 10;
-    if (rv.auto && tm >= rv.next) {
+    if (rv.auto && !S.overlay && tm >= rv.next) {
       if (rv.idx < rv.moves.length) { rv.idx++; rv.next = tm + 900; Sound.stone(0.1); } else rv.auto = false;
     }
     var b = rvBoard(rv, rv.idx), i = rv.idx - 1, m = rv.moves[i], verdict = i >= 0 ? rvVerdict(rv, i) : null;
@@ -132,18 +262,18 @@
       ZH.draw(c, who + (m === PASS ? '跳過' : '下在 ' + pointName(n, m)), rc.x + 300, rc.y + 230, 64, t.sub, { weight: '500' });
     }
     // What the computer thinks of this move.
-    var vy = 760;
+    var vy = 755;
     if (i >= 0 && m !== PASS) {
       if (verdict === null) ZH.draw(c, '電腦正在看這一手…', X, vy, 72, t.sub, { weight: '500' });
       else if (verdict === 'bad') {
         ZH.draw(c, '這一手不太好', X, vy, 92, '#ff7a6e', { weight: 'bold' });
-        if (alt !== undefined && alt !== PASS) ZH.draw(c, '下在 ' + pointName(n, alt) + ' 會比較好（虛線圈的地方）', X, vy + 120, 60, t.text, { weight: '500' });
+        if (alt !== undefined && alt !== PASS) ZH.draw(c, '下在 ' + pointName(n, alt) + ' 會比較好（虛線圈的地方）', X, vy + 115, 60, t.text, { weight: '500' });
       } else if (verdict === 'best') ZH.draw(c, '好棋！跟電腦想的一樣', X, vy, 84, t.accent, { weight: 'bold' });
       else ZH.draw(c, '這一手還不錯', X, vy, 76, t.text, { weight: 'bold' });
     }
     // Black's chances over the game.
-    var gx = X, gy = 1060, gw = PANEL_W - 20, gh = 380, N = rv.moves.length;
-    ZH.draw(c, '黑棋的機會', gx, gy - 50, 56, t.sub, { weight: '500' });
+    var gx = X, gy = 1040, gw = PANEL_W - 20, gh = 360, N = rv.moves.length;
+    ZH.draw(c, '黑棋的機會', gx, gy - 48, 56, t.sub, { weight: '500' });
     c.save();
     WQ.rrect(c, gx, gy, gw, gh, 30); c.fillStyle = t.panel; c.fill(); c.clip();
     c.strokeStyle = WQ.hexToRgba(t.sub, 0.4); c.lineWidth = 3;
@@ -175,27 +305,47 @@
     c.restore();
     if (rv.done <= N) {
       var pk = rv.done / (N + 1);
-      ZH.draw(c, '電腦分析中 ' + Math.round(pk * 100) + '%', gx, gy + gh + 80, 54, t.sub, { weight: '500' });
-      WQ.drawBar(c, gx + 520, gy + gh + 64, gw - 520, 30, pk);
+      ZH.draw(c, '電腦分析中 ' + Math.round(pk * 100) + '%', gx, gy + gh + 72, 54, t.sub, { weight: '500' });
+      WQ.drawBar(c, gx + 640, gy + gh + 56, gw - 640, 30, pk);
     } else {
       var bads = 0;
       for (j = 0; j < N; j++) if (rvVerdict(rv, j) === 'bad') bads++;
-      ZH.draw(c, bads ? '紅點是要注意的棋，共 ' + bads + ' 手' : '分析完了，沒有很差的棋，好棒！', gx, gy + gh + 80, 54, t.sub, { weight: '500' });
+      ZH.draw(c, bads ? '紅點是要注意的棋，共 ' + bads + ' 手' : '分析完了，沒有很差的棋，好棒！', gx, gy + gh + 72, 54, t.sub, { weight: '500' });
     }
-    WQ.drawToast(c, X, 1740, 'left');
-    WQ.drawKeyGuide(c, X, 1930, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '結束']]);
-    ZH.draw(c, '左右鍵：一手一手看', X, 1620, 54, WQ.hexToRgba(t.sub, 0.85), { weight: '500' });
-    ZH.draw(c, '上下鍵：跳到要注意的棋', X, 1710, 54, WQ.hexToRgba(t.sub, 0.85), { weight: '500' });
+
+    // Action buttons: 從這裡試下 + 匯出 SGF (web)
+    var btns = [{ label: '從這裡試下', accent: true, ok: practiceFromReview }];
+    if (WQ.IS_WEB) btns.push({ label: '匯出 SGF', accent: false, ok: function () { exportSgf(rv); } });
+    var by = 1580, bh = 122, bgap = 36, bw = (gw - bgap * (btns.length - 1)) / btns.length;
+    btns.forEach(function (bt, bi) {
+      var bx = gx + bi * (bw + bgap);
+      c.save();
+      WQ.rrect(c, bx, by, bw, bh, 36);
+      c.fillStyle = bt.accent ? WQ.hexToRgba(t.accent, 0.2) : t.panel; c.fill();
+      c.lineWidth = 4; c.strokeStyle = WQ.hexToRgba(bt.accent ? t.accent : t.sub, 0.6); c.stroke();
+      WQ.drawFit(c, bt.label, bx + bw / 2, by + bh / 2, 58, bw - 40, bt.accent ? t.text : t.sub, { weight: 'bold', align: 'center' });
+      c.restore();
+      WQ.hit(bx, by, bw, bh, bt.ok);
+    });
+
+    WQ.drawToast(c, X, 1790, 'left');
+    WQ.drawKeyGuide(c, X, 1935, [['arrows', '看棋', 'lr'], ['OK', rv.auto ? '停' : '播放'], ['返回', '選單']]);
   }
 
   function rvToMoveBlack(rv, j) {
     // Black moves first without handicap; with handicap white starts.
-    var first = rv.handicap ? WHITE : BLACK;
+    var first = rv.handicap >= 2 ? WHITE : BLACK;
     return (j % 2 === 0) === (first === BLACK);
   }
 
   WQ.pointName = pointName;
+  WQ.buildSgf = buildSgf;
+  WQ.exportSgf = exportSgf;
   WQ.openReview = openReview;
+  WQ.practiceFromReview = practiceFromReview;
+  WQ.returnToReview = returnToReview;
+  WQ.exitReview = exitReview;
+  WQ.reviewMenu = reviewMenu;
   WQ.rvBoard = rvBoard;
   WQ.rvAnalyse = rvAnalyse;
   WQ.rvVerdict = rvVerdict;

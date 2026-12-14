@@ -79,6 +79,8 @@
       from: saved ? 'records' : 'game',
       origGame: saved ? null : S.game,
       origResult: saved ? null : S.result,
+      setupStones: src.setupStones || null,
+      setupToMove: src.setupToMove || BLACK,
       idx: src.moves.length, W: [], best: [], done: 0, auto: false, next: 0, t0: WQ.now(),
     };
     WQ.transition(function () {
@@ -89,7 +91,7 @@
     WQ.checkStickers();
   }
 
-  function rvBoard(rv, i) { return WQ.replay(rv.size, rv.moves.slice(0, i), rv.handicap); }
+  function rvBoard(rv, i) { return WQ.replay(rv.size, rv.moves.slice(0, i), rv.handicap, rv.setupStones, rv.setupToMove); }
 
   function rvAnalyse(rv, i) {
     var S = WQ.S;

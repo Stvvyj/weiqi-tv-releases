@@ -5,7 +5,7 @@
   // The progress is packed into a code (deflated JSON, base64url) inside a link
   // to the web version. Scanning the QR code on another device opens the web
   // version there, which asks before replacing its own progress.
-  var BACKUP_KEYS = { s: 'weiqi.settings', t: 'weiqi.tsumego', k: 'weiqi.stickers', r: 'weiqi.records', d: 'weiqi.daily' };
+  var BACKUP_KEYS = { s: 'weiqi.settings', t: 'weiqi.tsumego', k: 'weiqi.stickers', r: 'weiqi.records', d: 'weiqi.daily', u: 'weiqi.rush', q: 'weiqi.rank' };
 
   function packProgress() {
     var o = { v: 1 };
@@ -45,7 +45,8 @@
   }
   function progressSummary(o) {
     var sk = o.k && o.k.got ? Object.keys(o.k.got).length : 0, so = o.t && o.t.solved ? Object.keys(o.t.solved).length : 0;
-    return '貼紙 ' + sk + ' 張・答對 ' + so + ' 題' + (o.d && o.d.streak ? '・每日一題連續 ' + o.d.streak + ' 天' : '');
+    var rk = o.q && o.q.currentKyu < 30 ? '認證 ' + o.q.currentKyu + ' 級・' : '';
+    return rk + '貼紙 ' + sk + ' 張・答對 ' + so + ' 題' + (o.d && o.d.streak ? '・每日一題連續 ' + o.d.streak + ' 天' : '');
   }
   function openBackup() {
     var items = [];
@@ -87,9 +88,9 @@
   function applyRestore(o) {
     Object.keys(BACKUP_KEYS).forEach(function (k) {
       if (o[k]) WQ.store(BACKUP_KEYS[k], o[k]);
-      else try { localStorage.removeItem(BACKUP_KEYS[k]); } catch (e) { /* ignore */ }
+      else WQ.removeStore(BACKUP_KEYS[k]);
     });
-    try { localStorage.removeItem('weiqi.game'); } catch (e) { /* ignore */ }
+    WQ.removeStore('weiqi.game');
     try { sessionStorage.setItem('weiqi.skipSplash', '1'); } catch (e) { /* ignore */ }
     location.replace(location.pathname + location.search);
   }
