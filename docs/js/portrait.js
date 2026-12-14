@@ -65,6 +65,7 @@
     ZH.draw(c, how, PM + 4, 335, 56, t.sub, { weight: '500' });
     c.fillStyle = t.accent; c.fillRect(PM + 4, 395, 240 * intro, 8);
     c.restore();
+    if (main && WQ.drawProfilePill) WQ.drawProfilePill(c);
     var L = menuListP(), g = WQ.menuGeom(), demo = WQ.demo;
     if (g.S >= 400) {
       WQ.updateDemo();

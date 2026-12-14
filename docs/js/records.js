@@ -14,11 +14,30 @@
 
   // ---------------------------------------------------------- game records
   // rec.kyu[k] = [games, wins] against the computer; rec.recent = newest first.
-  var rec = WQ.load('weiqi.records', null) || {};
-  rec.kyu = rec.kyu || {}; rec.recent = rec.recent || []; rec.pvp = rec.pvp || 0;
+  var rec = {};
   // Separate storage for full move histories (max 15 games) so QR backup stays tiny.
-  var gamesLog = WQ.load('weiqi.gamesLog', null);
-  if (!Array.isArray(gamesLog)) gamesLog = [];
+  var gamesLog = [];
+  var daily = {};
+  var playTime = {};
+  var timeTick = { last: 0, saved: 0 };
+  function reloadRecords() {
+    var r = WQ.load('weiqi.records', null) || {};
+    Object.keys(rec).forEach(function (k) { delete rec[k]; });
+    rec.kyu = r.kyu || {}; rec.recent = r.recent || []; rec.pvp = r.pvp || 0;
+    var gl = WQ.load('weiqi.gamesLog', null);
+    gamesLog.length = 0;
+    if (Array.isArray(gl)) gl.forEach(function (e) { gamesLog.push(e); });
+    var d = WQ.load('weiqi.daily', null) || {};
+    Object.keys(daily).forEach(function (k) { delete daily[k]; });
+    daily.streak = d.streak || 0; daily.best = d.best || 0; daily.total = d.total || 0;
+    if (d.last) daily.last = d.last;
+    if (d.pick) daily.pick = d.pick;
+    var pt = WQ.load('weiqi.time', null) || {};
+    Object.keys(playTime).forEach(function (k) { delete playTime[k]; });
+    playTime.days = pt.days || {};
+    timeTick.last = 0; timeTick.saved = 0;
+  }
+  reloadRecords();
   function saveGameLog(g, winner, detail) {
     if (!g || g.isPractice || g.ts || !g.moves || !g.moves.length) return;
     var r = g.rules || {};
@@ -60,8 +79,6 @@
   }
 
   // ---------------------------------------------------------- daily puzzle
-  var daily = WQ.load('weiqi.daily', null) || {};
-  daily.streak = daily.streak || 0; daily.best = daily.best || 0; daily.total = daily.total || 0;
   function dailyStreak() { return daily.last === dayStr() || daily.last === dayOffset(-1) ? daily.streak : 0; }
   function dailyDone() { return daily.last === dayStr(); }
   function findLevel(id) {
@@ -125,9 +142,6 @@
 
   // ---------------------------------------------------------- play time
   // Minutes on screen per day (only while someone pressed a key in the last 3 minutes).
-  var playTime = WQ.load('weiqi.time', null) || {};
-  playTime.days = playTime.days || {};
-  var timeTick = { last: 0, saved: 0 };
   var LIMITS = [0, 20, 30, 45, 60, 90];
   function trackTime(tm) {
     var S = WQ.S, settings = WQ.settings;
@@ -399,6 +413,7 @@
   WQ.dayOffset = dayOffset;
   WQ.dayNumber = dayNumber;
   WQ.rec = rec;
+  WQ.reloadRecords = reloadRecords;
   WQ.gamesLog = gamesLog;
   WQ.saveGameLog = saveGameLog;
   WQ.gameLogOutcome = gameLogOutcome;

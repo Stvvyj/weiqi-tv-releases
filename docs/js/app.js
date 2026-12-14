@@ -94,20 +94,51 @@
   var BUNDLE_VERSION = nativeCall('getBundleVersion') || window.BUNDLE_VERSION || 'dev';
   var SHELL_VERSION = nativeCall('getShellVersion') || '-';
 
-  // ------------------------------------------------------------ storage
-  function load(key, def) {
+  // ------------------------------------------------------------ storage & profiles
+  var PROFILE_KEYS = {
+    'weiqi.settings': 1, 'weiqi.game': 1, 'weiqi.tsumego': 1, 'weiqi.stickers': 1,
+    'weiqi.records': 1, 'weiqi.gamesLog': 1, 'weiqi.daily': 1, 'weiqi.time': 1,
+    'weiqi.rush': 1, 'weiqi.rank': 1,
+  };
+  function rawLoad(key, def) {
     try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : def; } catch (e) { return def; }
   }
-  function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* ignore */ } }
+  function rawStore(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* ignore */ } }
+  function rawRemove(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
 
-  var settings = load('weiqi.settings', null) || { size: 13, human: BLACK, kyu: 25, theme: 0, sound: true };
-  if (SIZES.indexOf(settings.size) < 0) settings.size = 13;
-  // Older versions stored a difficulty index instead of a kyu rank.
-  var OLD_DIFF_KYU = [28, 24, 18, 14];
-  if (typeof settings.kyu !== 'number') settings.kyu = OLD_DIFF_KYU[settings.diff] || 25;
+  var profiles = rawLoad('weiqi.profiles', null);
+  if (!profiles || !Array.isArray(profiles.list) || !profiles.list.length) {
+    profiles = { active: 'p1', list: [{ id: 'p1', name: '小棋士 1 號', avatar: 'cat' }] };
+  }
+  if (!profiles.list.some(function (p) { return p.id === profiles.active; })) {
+    profiles.active = profiles.list[0].id;
+  }
+  function storageKey(key, pid) {
+    if (!PROFILE_KEYS[key]) return key;
+    var id = pid || profiles.active || 'p1';
+    return id === 'p1' ? key : 'weiqi.' + id + '.' + key.slice(6);
+  }
+  function load(key, def) { return rawLoad(storageKey(key), def); }
+  function store(key, v) { rawStore(storageKey(key), v); }
+  function removeStore(key, pid) { rawRemove(storageKey(key, pid)); }
+  function loadForProfile(pid, key, def) { return rawLoad(storageKey(key, pid), def); }
+
   var DEFAULT_RULES = { allowPass: true, autoJudge: 'end', komi: 7.5, handicap: 0, winMode: 'score', atariAssist: 'atari' };
-  settings.rules = settings.rules || {};
-  Object.keys(DEFAULT_RULES).forEach(function (k) { if (settings.rules[k] === undefined) settings.rules[k] = DEFAULT_RULES[k]; });
+  var OLD_DIFF_KYU = [28, 24, 18, 14];
+  var settings = {};
+  function loadSettingsInto() {
+    var s = load('weiqi.settings', null) || { size: 13, human: BLACK, kyu: 25, theme: 0, sound: true };
+    if (SIZES.indexOf(s.size) < 0) s.size = 13;
+    if (typeof s.kyu !== 'number') s.kyu = OLD_DIFF_KYU[s.diff] || 25;
+    s.rules = s.rules || {};
+    Object.keys(DEFAULT_RULES).forEach(function (k) { if (s.rules[k] === undefined) s.rules[k] = DEFAULT_RULES[k]; });
+    if (!THEMES[s.theme]) s.theme = 0;
+    Object.keys(settings).forEach(function (k) { delete settings[k]; });
+    Object.keys(s).forEach(function (k) { settings[k] = s[k]; });
+    Sound.setEnabled(settings.sound !== false);
+    Music.setEnabled(settings.music !== false);
+  }
+  loadSettingsInto();
   var JUDGE_MODES = [['off', '關掉'], ['end', '下完自動算'], ['lead', '領先很多就結束']];
   var WIN_MODES = [['score', '數地比輸贏'], ['cap1', '吃 1 顆就贏'], ['cap3', '吃 3 顆就贏'], ['cap5', '吃 5 顆就贏']];
   var ATARI_MODES = [['off', '關掉'], ['atari', '叫吃提醒'], ['libs', '顯示氣數']];
@@ -116,9 +147,6 @@
     var m = rules && rules.winMode;
     return m === 'cap1' ? 1 : m === 'cap3' ? 3 : m === 'cap5' ? 5 : 0;
   }
-  if (!THEMES[settings.theme]) settings.theme = 0;
-  Sound.setEnabled(settings.sound !== false);
-  Music.setEnabled(settings.music !== false);
   function saveSettings() { store('weiqi.settings', settings); }
   function theme() { return THEMES[settings.theme]; }
 
@@ -874,7 +902,8 @@
     };
   }
   function avList() {
-    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB || HAS_TOUCH ? [tapItem()] : []).concat([WQ.limitItem(), { label: '進度備份碼', ok: function () { WQ.openBackup(); } }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
+    var profItem = WQ.openProfiles ? [{ label: '換人玩（' + WQ.activeProfile().name + '）', ok: function () { WQ.openProfiles(); } }] : [];
+    var l = new List([themeItem(), musicItem(), soundItem()].concat(Speech.available() ? [voiceItem()] : []).concat(IS_WEB || HAS_TOUCH ? [tapItem()] : []).concat([WQ.limitItem()]).concat(profItem).concat([{ label: '進度備份碼', ok: function () { WQ.openBackup(); } }, { label: '完成', primary: true, ok: function () { S.overlay = null; } }]));
     l.kind = 'av';
     return l;
   }
@@ -992,8 +1021,32 @@
   // of the previous chapter is solved.
   var TS = window.TSUMEGO || { chapters: [], problems: [] };
   var LS = window.LESSONS || { chapters: [] };
-  var tsProgress = load('weiqi.tsumego', null) || { solved: {} };
-  tsProgress.fail = tsProgress.fail || {};
+  var tsProgress = {};
+  function reloadTsProgress() {
+    var d = load('weiqi.tsumego', null) || {};
+    Object.keys(tsProgress).forEach(function (k) { delete tsProgress[k]; });
+    tsProgress.solved = d.solved || {};
+    tsProgress.fail = d.fail || {};
+    if (d.needReview) tsProgress.needReview = d.needReview;
+  }
+  reloadTsProgress();
+  function reloadProfileState() {
+    ai.cancel();
+    S.game = null; S.rv = null; S.rush = null; S.result = null; S.hint = null; S.thinking = false;
+    S.restPop = null; S.restNext = 0; S.stickerQueue = []; S.stickerPop = null; S.rankPop = null; S.returnRv = null;
+    loadSettingsInto();
+    reloadTsProgress();
+    if (WQ.reloadStickers) WQ.reloadStickers();
+    if (WQ.reloadRecords) WQ.reloadRecords();
+    if (WQ.reloadPractice) WQ.reloadPractice();
+    if (WQ.reloadRank) WQ.reloadRank();
+    if (WQ.checkStickers) WQ.checkStickers(true);
+    bgKey = ''; sprites.key = '';
+    resetParticles();
+    restartDemo();
+    S.screen = 'menu';
+    buildMainMenu('main');
+  }
   var TS_UNLOCK_RATE = 0.7;
   var GOALS = {
     capture: { text: '吃掉白棋！', color: WHITE, tip: '把有記號的白棋吃掉。', fail: '白棋跑掉了' },
@@ -2365,6 +2418,7 @@
     var g = menuGeom();
     var fadeAll = demo.clearT0 ? 1 - clamp((tm - demo.clearT0) / 700, 0, 1) : 1;
     drawStonesOn(c, g, demo.board, demo.drops, { fadeAll: fadeAll });
+    if (main && WQ.drawProfilePill) WQ.drawProfilePill(c);
   }
   var menuT0 = now();
 
@@ -2390,6 +2444,8 @@
   function drawOverlay(c) {
     var t = theme(), l = S.overlay, k = ease.outCubic(prog(l.t0, 350));
     HITS = [];
+    if (l.kind === 'profiles' && WQ.drawProfiles) { WQ.drawProfiles(c, l, k); return; }
+    if (l.kind === 'profileEdit' && WQ.drawProfileEdit) { WQ.drawProfileEdit(c, l, k); return; }
     if (l.kind === 'backup') { if (PORT) WQ.drawBackupP(c, l, k); else WQ.drawBackup(c, l, k); return; }
     if (l.kind === 'tapmode') { if (PORT) WQ.drawTapModeP(c, l, k); else drawTapMode(c, l, k); return; }
     if (l.kind === 'result' && PORT) { WQ.drawResultP(c, l, k); return; }
@@ -2776,7 +2832,10 @@
     CATS: CATS, ALL_LEVELS: ALL_LEVELS, tsProgress: tsProgress, GOALS: GOALS,
     CAT_GRID: CAT_GRID, CHAPTER_GRID: CHAPTER_GRID, LEVEL_GRID: LEVEL_GRID, demo: demo,
     now: now, clamp: clamp, lerp: lerp, prog: prog, ease: ease, rrect: rrect, font: font, hexToRgba: hexToRgba,
-    load: load, store: store, saveSettings: saveSettings, theme: theme, List: List, hit: hit, toast: toast,
+    load: load, store: store, removeStore: removeStore, rawLoad: rawLoad, rawStore: rawStore, rawRemove: rawRemove,
+    PROFILE_KEYS: PROFILE_KEYS, profiles: profiles, storageKey: storageKey, loadForProfile: loadForProfile,
+    reloadProfileState: reloadProfileState,
+    saveSettings: saveSettings, theme: theme, List: List, hit: hit, toast: toast,
     transition: transition, okWord: okWord, onKey: onKey, replay: replay,
     gameGeom: gameGeom, menuGeom: menuGeom, boardGeom: boardGeom, cardRect: cardRect,
     drawStone: drawStone, drawStonesOn: drawStonesOn, ringAt: ringAt, drawBar: drawBar,
@@ -2835,6 +2894,13 @@
         tsProgress.needReview = tsProgress.needReview || {};
         ALL_LEVELS.slice(0, 3).forEach(function (lv) { tsProgress.fail[lv.id] = 2; tsProgress.needReview[lv.id] = 1; });
         S.tsSel = { cat: 0, ch: 0, lv: 0, top: null }; S.tsT0 = now(); S.screen = 'tsCats';
+      } else if (m[1] === 'profiles' || m[1] === 'profileedit') {
+        S.screen = 'menu'; buildMainMenu('main'); menuT0 = now();
+        if (profiles.list.length === 1) {
+          profiles.list.push({ id: 'p2', name: '哥哥', avatar: 'shiba' }, { id: 'p3', name: '妹妹', avatar: 'rabbit' });
+        }
+        if (m[1] === 'profiles' && WQ.openProfiles) WQ.openProfiles();
+        else if (WQ.openProfileEdit) WQ.openProfileEdit(null);
       } else if (m[1] === 'rank' || m[1] === 'rankcert') {
         if (WQ.rank) { WQ.rank.currentKyu = m[1] === 'rankcert' ? 28 : 29; WQ.rank.recent = [1]; }
         var rMoves = [], rb = new Go.Board(9);

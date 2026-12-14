@@ -124,10 +124,15 @@
 
   // ------------------------------------------------------- 60s 吃子快打 (Capture Rush)
   var RUSH_MS = 60000;
-  var rushStats = WQ.load('weiqi.rush', null) || {};
-  rushStats.best = rushStats.best || 0;
-  rushStats.bestCombo = rushStats.bestCombo || 0;
-  rushStats.games = rushStats.games || 0;
+  var rushStats = {};
+  function reloadPractice() {
+    var d = WQ.load('weiqi.rush', null) || {};
+    rushStats.best = d.best || 0;
+    rushStats.bestCombo = d.bestCombo || 0;
+    rushStats.games = d.games || 0;
+    ensureNeedReview();
+  }
+  reloadPractice();
 
   function symPoint(n, p, sym) {
     var x = p % n, y = (p / n) | 0, rot = sym & 3, flip = sym >> 2;
@@ -511,6 +516,7 @@
   }
 
   WQ.rushStats = rushStats;
+  WQ.reloadPractice = reloadPractice;
   WQ.ensureNeedReview = ensureNeedReview;
   WQ.reviewList = reviewList;
   WQ.reviewCount = reviewCount;

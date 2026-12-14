@@ -88,9 +88,9 @@
   function applyRestore(o) {
     Object.keys(BACKUP_KEYS).forEach(function (k) {
       if (o[k]) WQ.store(BACKUP_KEYS[k], o[k]);
-      else try { localStorage.removeItem(BACKUP_KEYS[k]); } catch (e) { /* ignore */ }
+      else WQ.removeStore(BACKUP_KEYS[k]);
     });
-    try { localStorage.removeItem('weiqi.game'); } catch (e) { /* ignore */ }
+    WQ.removeStore('weiqi.game');
     try { sessionStorage.setItem('weiqi.skipSplash', '1'); } catch (e) { /* ignore */ }
     location.replace(location.pathname + location.search);
   }

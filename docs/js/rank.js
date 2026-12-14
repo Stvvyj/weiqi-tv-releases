@@ -4,13 +4,15 @@
   var BLACK = Go.BLACK;
   var MAX_RANK = 30, MIN_RANK = 10;
 
-  var rank = WQ.load('weiqi.rank', null) || {};
-  if (typeof rank.currentKyu !== 'number' || rank.currentKyu < MIN_RANK || rank.currentKyu > MAX_RANK) {
-    rank.currentKyu = MAX_RANK;
+  var rank = {};
+  function reloadRank() {
+    var d = WQ.load('weiqi.rank', null) || {};
+    Object.keys(rank).forEach(function (k) { delete rank[k]; });
+    rank.currentKyu = (typeof d.currentKyu === 'number' && d.currentKyu >= MIN_RANK && d.currentKyu <= MAX_RANK) ? d.currentKyu : MAX_RANK;
+    rank.recent = Array.isArray(d.recent) ? d.recent.slice() : [];
+    rank.history = Array.isArray(d.history) ? d.history.slice() : [];
   }
-  if (!Array.isArray(rank.recent)) rank.recent = [];
-  if (!Array.isArray(rank.history)) rank.history = [];
-
+  reloadRank();
   function saveRank() { WQ.store('weiqi.rank', rank); }
 
   /** Number of wins in the current rolling window (up to 3 games). */
@@ -224,6 +226,7 @@
   WQ.MAX_RANK = MAX_RANK;
   WQ.MIN_RANK = MIN_RANK;
   WQ.rank = rank;
+  WQ.reloadRank = reloadRank;
   WQ.saveRank = saveRank;
   WQ.rankWins = rankWins;
   WQ.rankWinsNeeded = rankWinsNeeded;

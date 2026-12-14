@@ -47,10 +47,16 @@
     { id: 'rank10', e: '💎', name: '十級高手', how: '升等認證到 10 級', bg: '#38bdf8' },
   ];
 
-  var stk = WQ.load('weiqi.stickers', null) || {};
-  stk.got = stk.got || {};
-  ['games', 'wins', 'pvp', 'reviews', 'maxCaps'].forEach(function (k) { stk[k] = stk[k] || 0; });
-  stk.bestKyu = stk.bestKyu || 99; stk.winSizes = stk.winSizes || {};
+  var stk = {};
+  function reloadStickers() {
+    var d = WQ.load('weiqi.stickers', null) || {};
+    Object.keys(stk).forEach(function (k) { delete stk[k]; });
+    stk.got = d.got || {};
+    ['games', 'wins', 'pvp', 'reviews', 'maxCaps'].forEach(function (k) { stk[k] = d[k] || 0; });
+    stk.bestKyu = d.bestKyu || 99;
+    stk.winSizes = d.winSizes || {};
+  }
+  reloadStickers();
 
   function stickerCount() { return STICKERS.filter(function (s) { return stk.got[s.id]; }).length; }
 
@@ -244,6 +250,7 @@
 
   WQ.STICKERS = STICKERS;
   WQ.stk = stk;
+  WQ.reloadStickers = reloadStickers;
   WQ.STK_GRID = STK_GRID;
   WQ.stickerCount = stickerCount;
   WQ.stickerEarned = stickerEarned;
